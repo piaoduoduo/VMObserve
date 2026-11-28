@@ -19,20 +19,20 @@
 
 | 项目 | 已经找到或补好的材料 | 还缺什么 |
 | --- | --- | --- |
-| 参赛要求与最终交付 | [赛事章程](../outputs/2026操作系统中西部华南区域赛-章程.pdf)、[技术方案 §3.1.2](../outputs/2026操作系统中西部华南区域赛-技术方案.pdf)、[赛制与提交方式](PROJ5_COMPETITION_ANALYSIS.md)。主选功能挑战第 5 题「课程实践案例」。 | 本地只配置了协作 GitHub，正式交付走赛事指定 GitLab。最终版本、推送和提交回执尚待落实。 |
+| 参赛要求与最终交付 | 赛事章程与技术方案 §3.1.2 原件保存于本机未入库目录（`outputs/2026操作系统中西部华南区域赛-章程.pdf`、`outputs/2026操作系统中西部华南区域赛-技术方案.pdf`，哈希与摘要见[赛制与提交方式](PROJ5_COMPETITION_ANALYSIS.md)及[规则核查](OS_KERNEL_RULES.md)）。主选功能挑战第 5 题「课程实践案例」。 | 本地只配置了协作 GitHub，正式交付走赛事指定 GitLab。最终版本、推送和提交回执尚待落实。 |
 | 设计、测试、同类对比 | [设计与实现](ARCHITECTURE.md)、[课程目标和任务页码](COURSE_ALIGNMENT.md)、[测试与运行证据](VERIFICATION.md)、[页面试用路径](UI_VERIFICATION.md)、[往届全国获奖作品与源码对读](NATIONAL_REFERENCE_STUDY_20261116.md)。 | 已有报告素材。交付前还要按最终版本串起设计、测试结果、功能/性能/创新分析和同类对比。QEMU 结果用于验证机制，实机性能若要写须另有测量。 |
 | 代码、文档许可 | 队伍原创代码采用 [MulanPSL-2.0](../LICENSE)，原创文档及答辩材料采用 CC BY-SA 4.0。[项目许可证](../README.md#许可证) | 四份课程原件及改编中沿用的教学骨架待确认公开再分发授权。[来源对照](SOURCES.md#课程代码来源) |
 | AI 使用情况 | [AI 使用记录](AI_USAGE.md)已补 11 月 18–19 日的设计指令、角色、修改与验证。 | 最终报告据实际记录补可核实的工具版本、关键交互与队员各自完成的工作。 |
 | 队员贡献 | 岑栋海的[回放定位与证据搜索](https://github.com/piaoduoduo/VMObserve/commit/aef1edfd4515a49e957007e4afe18392750f0469)、丁俊文的[环境自检](https://github.com/piaoduoduo/VMObserve/commit/fe52ac87c187be6cab26e24a8815027e603c9971)均有原始提交。队长的主线集成和教学设计见[团队说明](TEAM_README.md)及 AI 记录。 | 各成员在答辩中结合自己的改动说明如何复现及解释结果。 |
 | 学生试用 | [十分钟独立试用单](V071_CLASSROOM.md#首次独立试用)已有预测、证据、解释和卡点栏。 | 表里还没有独立学生作答。先收一份原话、一条引用证据和一个卡点，再改对应步骤，请同学复看。2–3 人是审阅建议。 |
 | 视频 | 根 [README](../README.md#参赛材料) 已留百度网盘链接位置。下面有可用于录制的演示路径与截图。 | 在项目文档和输出目录中未找到成片或已发布链接。还需录制、上传和验证分享链接。 |
-| 课程 7.4 / 7.5 | [全部任务索引](../work/vmobserve/web/curriculum.js)有内核模块和 eBPF 的任务说明。[虚拟机工具检查](../output/verification/ordered-labs/kernel-tools.txt)记录了内核构建目录、clang、bpftool 等缺项。 | 两项没有实验回放，页面和 README 已标明。当前演示仍聚焦虚拟内存。 |
+| 课程 7.4 / 7.5 | [全部任务索引](../work/vmobserve/web/curriculum.js)有内核模块和 eBPF 的任务说明。本机虚拟机工具检查记录（`output/verification/ordered-labs/kernel-tools.txt`，未入库）记录了内核构建目录、clang、bpftool 等缺项。 | 两项没有实验回放，页面和 README 已标明。当前演示仍聚焦虚拟内存。 |
 | CSS 与代码同步 | 本轮清理了旧首页横幅、焦点卡布局容器、旧 COW/THP 图示的无引用规则，保留现行目录和页面样式。起点为本地提交 354b3cf。 | 本轮改动在共用工作区，尚未提交推送。 |
 
 ## 已在浏览器验证的内容
 
 11 月 19 日通过 Edge 在 1440×900、390×844、320×844 打开页面。本轮回放 openEuler 已保存的实测记录；64 项自动测试全部通过。
 
-- 3.2 六个步骤可点。第 4 步保留两次 mmap 的地址和 4 KiB + 12 KiB = 16 KiB。桌面首屏四个按钮的底边在 815–816 px。对照弹窗水平居中，两列原文首行对齐。两种手机宽度下，实验标题都从距顶 160 px 处开始。[桌面](../output/verification/focus-tasks/review19-malloc.png) · [对照弹窗](../output/verification/focus-tasks/review19-compare.png) · [390 px 手机](../output/verification/focus-tasks/review19-mobile-390.png)
+- 3.2 六个步骤可点。第 4 步保留两次 mmap 的地址和 4 KiB + 12 KiB = 16 KiB。桌面首屏四个按钮的底边在 815–816 px。对照弹窗水平居中，两列原文首行对齐。两种手机宽度下，实验标题都从距顶 160 px 处开始（本机未入库截图归档：`output/verification/focus-tasks/review19-malloc.png`、`review19-compare.png`、`review19-mobile-390.png`）。
 - 3.3 六步、COW 八步、THP 四步逐圈点击，并核对上下步切换。COW 这轮父子 PSS 合计 20 MiB。THP 这轮在 32 MiB 区域每隔 2 MiB 写一个字节，共 16 字节，两组 RSS 为 64 KiB、32 MiB。3.3 栈溢出组上限 512 KiB，最后采到第 48 层，终止信号为 SIGSEGV。
-- 原始证据页从当前记录取例子，实搜命中。实验笔记标明“写入位置（个）”，默认所选记录的 smaps 实测匿名大页峰值为 14 MiB。[笔记截图](../output/verification/focus-tasks/review19-notes.png)
+- 原始证据页从当前记录取例子，实搜命中。实验笔记标明“写入位置（个）”，默认所选记录的 smaps 实测匿名大页峰值为 14 MiB（本机未入库截图：`output/verification/focus-tasks/review19-notes.png`）。
