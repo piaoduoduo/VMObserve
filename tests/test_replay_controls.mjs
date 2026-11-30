@@ -27,12 +27,23 @@ test('3.3 renders one persistent step bar at the first, middle and last phases',
     assert.match(middle, /第 3 \/ 6 步/);
     assert.match(middle, /data-replay-direction="previous" data-course-step="1"\s*>/);
     assert.match(middle, /data-replay-direction="next" data-course-step="3"\s*>/);
+    assert.match(content.innerHTML, /本步写入位置<\/dt><dd>32,768 个/);
+    assert.match(content.innerHTML, /本步进程次缺页<\/dt><dd>149 次/);
+    assert.match(content.innerHTML, /目标映射 RSS<\/dt><dd>131420 KiB/);
+    assert.match(content.innerHTML, /匿名大页<\/dt><dd>128 MiB/);
+    state.phase = 3;
+    navigation();
+    assert.match(content.innerHTML, /本步写入位置<\/dt><dd>32,768 个/);
+    assert.match(content.innerHTML, /本步进程次缺页<\/dt><dd>64 次/);
     state.phase = 5;
     const last = navigation();
     assert.match(last, /第 6 \/ 6 步/);
     assert.match(last, /data-replay-direction="previous" data-course-step="4"\s*>/);
     assert.match(last, /href="\/labs\/3.3\?replay=stack"/);
     assert.doesNotMatch(last, /data-course-step="6"/);
+    assert.match(content.innerHTML, /目标映射大小<\/dt><dd>无映射/);
+    assert.match(content.innerHTML, /目标映射 RSS<\/dt><dd>—/);
+    assert.doesNotMatch(content.innerHTML, /本步写入位置<\/dt>/);
   } finally {
     Object.assign(state, originalState);
     if (originalDocument === undefined) delete globalThis.document;
