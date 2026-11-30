@@ -106,7 +106,7 @@ function renderTHP() {
     ${(step === 1 || step === 2) && samples.some(Boolean) ? renderThpPagemapPanel(samples, labels, undefined, context) : ''}
     <details class="secondary-fold"><summary>查看两组原文</summary>${evidence}</details>
     ${step === titles.length - 1 ? lessonPractice('thp', '再跑一组，比较大页占用', observation, settings, `选好开关与写入方式后点按钮，将在${runTargetLabel()}实跑 1 对大页对照进程（约数秒）；如果一直停在这一步，跑完会自动切到新记录并与本次对照`) : ''}
-    <div class="seq-navigation">${stepControls(step, titles.length, '<a class="btn-link primary" href="/labs/extensions">返回拓展实验</a>')}</div></section></section>`;
+    ${stepControls(step, titles.length, '<a class="btn-link primary" href="/labs/extensions">返回拓展实验</a>')}</section></section>`;
 }
 function cowStep(s, c) {
   const cow = c.data.cow;
@@ -185,7 +185,7 @@ function renderBaseline() {
     ${sample ? stepExplanation(...selected.slice(1)) + sampleReadings(readings) + pssFormula + renderCowPagemapPanel(sample, peer, c.data?.cow, { caseRecord: c, findings: state.report?.diagnosis?.findings }) : missingReading()}
     ${sample ? `<details class="secondary-fold"><summary>查看这一步的原文</summary><div class="raw-links">${evidenceButtons(c, {phase: sample.phase, role: sample.role, stepLabel: selected[0]}, ['jsonl','smaps','pagemap','stderr'])}</div></details>` : ''}
     ${state.phase === steps.length - 1 || !sample ? lessonPractice('lesson-cow', '再跑一次，比较父子 PSS', observation, settings, `选好比例后点按钮，将在${runTargetLabel()}实跑 1 组新的 COW 父子进程（约数秒）；如果一直停在这一步，跑完会自动切到新记录并与本次父子 PSS 对照`) : ''}
-    ${sample ? `<div class="seq-navigation">${stepControls(state.phase, steps.length, '<a class="btn-link primary" href="/labs/extensions">返回拓展实验</a>')}</div>` : ''}</section></section>`;
+    ${sample ? stepControls(state.phase, steps.length, '<a class="btn-link primary" href="/labs/extensions">返回拓展实验</a>') : ''}</section></section>`;
 }
 
 export { renderTHP, renderBaseline };

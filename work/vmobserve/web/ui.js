@@ -98,8 +98,16 @@ export function stepNavigation(titles, selected, attr = 'data-sequence-step') {
 }
 
 export function stepControls(index, count, after = '') {
-  return `<div class="step-controls"><button data-course-step="${index - 1}" ${index === 0 ? 'disabled' : ''}>上一步</button>
-    ${index + 1 < count ? `<button class="primary" data-course-step="${index + 1}">下一步 →</button>` : after}</div>`;
+  const last = index >= count - 1;
+  const next = last && after ? after
+    : `<button type="button" class="primary" data-replay-direction="next" data-course-step="${index + 1}" ${last ? 'disabled' : ''}>下一步 →</button>`;
+  return `<nav class="seq-navigation" aria-label="回放翻步">
+    <div class="step-controls">
+      <button type="button" data-replay-direction="previous" data-course-step="${index - 1}" ${index === 0 ? 'disabled' : ''}>← 上一步</button>
+      <span class="replay-progress">第 ${index + 1} / ${count} 步</span>
+      ${next}
+    </div>
+  </nav>`;
 }
 
 export function sampleReadings(items) {

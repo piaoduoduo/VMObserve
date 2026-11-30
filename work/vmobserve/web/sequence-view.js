@@ -337,7 +337,7 @@ function renderObservation(c, phase, exerciseHtml = '') {
     <details class="secondary-fold"><summary>查看实测依据与原文</summary>
       ${evidence}${phase ? `<p>按涉及的映射逐段相加，合计 RSS 为 <strong>${esc(sequenceRssEquation(sample, related))}</strong>。</p>` : '<p>采集程序额外保留了这份申请前快照，供后面几步对照。</p>'}${raw}</details>
     ${exerciseHtml}
-    <div class="seq-navigation">${stepControls(phase, 6)}</div></section>`;
+    ${stepControls(phase, 6)}</section>`;
 }
 
 function reproduction() {
@@ -434,7 +434,7 @@ function renderComparison(c, readings) {
     <details class="secondary-fold"><summary>对照示例的五步完整数据表</summary>${readings}</details>
     ${reproduction()}
     <p class="detail-copy">想换另一份历史记录检验判断？<a class="nav-link" href="/#${new URLSearchParams({ run: state.id, topic: 'evidence' })}">去原始证据查看或切换记录 →</a></p>
-    <div class="seq-navigation">${stepControls(5, 6, '<a class="btn-link primary" href="/labs/3.3?replay=demand512">继续 3.3 · 第一次写入 →</a>')}</div></section>`;
+    ${stepControls(5, 6, '<a class="btn-link primary" href="/labs/3.3?replay=demand512">继续 3.3 · 第一次写入 →</a>')}</section>`;
 }
 
 function unavailableReading(c, cases) {
@@ -474,7 +474,7 @@ export function renderSequence() {
   } else {
     step = `<section class="seq-panel" id="sequence-result" aria-labelledby="sequence-heading">
       <div class="phase-heading"><h2 id="sequence-heading">${PHASES[state.phase]}</h2><code>${esc(C_CODE[state.phase])}</code></div>
-      ${unavailableReading(c, cases)}<div class="seq-navigation">${stepControls(state.phase, 6)}</div></section>`;
+      ${unavailableReading(c, cases)}${stepControls(state.phase, 6)}</section>`;
   }
   content.innerHTML = `<section class="malloc-lesson seq-reading sequence-tutorial">
     <header class="focus-intro"><small class="question-kicker">实验 3.2</small>

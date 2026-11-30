@@ -108,7 +108,7 @@ function renderCourse() {
     <section class="seq-panel" id="sequence-result"><h2>${esc(step.title)}</h2><p><code>${esc(step.code)}</code></p><p>${esc(step.question)}</p>
     ${sample ? sampleReadings([['累计写入位置',sample.written_positions],['目标映射 RSS',sample.mapping_present ? kib(sample.rss_kib) : '无目标映射'],['本步次缺页',sample.action_minor]]) : missingReading()}
     <p>${esc(step.theory)}</p><details class="secondary-fold"><summary>查看这一步的原文</summary><div class="raw-links">${evidenceButtons(c,{phase:sample?.phase,stepLabel:step.title},['jsonl','smaps'])}</div></details>
-    <div class="seq-navigation">${stepControls(state.phase, courseSteps.length, `<a class="btn-link primary" href="${esc(notes)}">用这组数据写小结 →</a>`)}</div></section></section>`;
+    ${stepControls(state.phase, courseSteps.length, `<a class="btn-link primary" href="${esc(notes)}">用这组数据写小结 →</a>`)}</section></section>`;
 }
 
 const demandActions = {
@@ -602,7 +602,7 @@ function renderMemorySteps(c, cases) {
     ${controlled ? '</details>' : ''}
     ${original}${demand && !controlled && last ? `<div class="practice-action lesson-note-action"><a class="btn-link" href="/lesson?${new URLSearchParams({run:state.id,case:c.id})}">用这次实测写小结 →</a><span class="practice-hint">会把本组真实数据带入思考题笔记页</span></div>` : ''}
     ${!controlled && (last || !step) ? lessonPractice(c.suite, demand ? '再跑一次，比较驻留量' : '复做不同栈上限的对照', reading, '', runHint) : ''}
-    ${step ? `<div class="seq-navigation">${stepControls(state.phase, steps.length, next)}</div>` : ''}</section>
+    ${step ? stepControls(state.phase, steps.length, next) : ''}</section>
     ${demand && (controlled || last) ? demandPolicyPanel(c, sample, rounds, practice) : ''}
     </section>`;
   if (controlled) {

@@ -393,9 +393,22 @@ $('#content').addEventListener('click', e => {
   }
   const step = b.dataset.courseStep ?? b.dataset.sequenceStep;
   if (step !== undefined) {
+    const direction = b.dataset.replayDirection;
     state.phase = Number(step);
     render();
-    document.querySelector('.seq-steps [aria-current="step"]')?.focus({ preventScroll: true });
+    if (direction) {
+      const dock = $('.seq-navigation');
+      const panel = $('#sequence-result') || $('#content .seq-panel');
+      const top = panel?.getBoundingClientRect().top;
+      if (dock && panel && (top < 0 || top >= dock.getBoundingClientRect().top)) {
+        panel.scrollIntoView({ block: 'start' });
+      }
+      const target = dock?.querySelector(`[data-replay-direction="${direction}"]:not(:disabled)`)
+        || dock?.querySelector('.primary:not(:disabled)') || dock?.querySelector('button:not(:disabled)');
+      target?.focus({ preventScroll: true });
+    } else {
+      $('.seq-steps [aria-current="step"]')?.focus({ preventScroll: true });
+    }
     return;
   }
   if (b.id === 'view-raw') $('#raw-links').hidden = !$('#raw-links').hidden;
