@@ -3,7 +3,6 @@ from collections import Counter
 import json
 
 from .common import execute
-from .replay import load_run, safe_child
 
 CONTRACT = "lessons/demand/contract.c"
 STUDENT = "lessons/demand/student.h"
@@ -57,6 +56,8 @@ def grade_contract(folder, compiler, timeout):
 
 
 def verify_student_run(folder):
+    from .replay import load_run, safe_child
+
     folder = folder.resolve()
     report = load_run(folder)
     if (report["data_origin"] != "real_execution" or report["integrity"]["status"] != "verified"
@@ -72,9 +73,10 @@ def verify_student_run(folder):
         raise ValueError("student source, grader or measurement probe is missing")
     if CONTRACT_LOG not in report["artifacts"]:
         raise ValueError("student contract evidence is missing")
-    checks = contract_checks(safe_child(folder, CONTRACT_LOG).read_text(encoding="utf-8"))
-    if any(row["status"] != "passed" for row in checks):
+    grade = report["student_contract"]
+    if grade["status"] != "passed":
         raise ValueError("student contract checks did not pass")
+    checks = grade["checks"]
     cases = report["cases"]
     if not cases or any(case["suite"] != "course" or case["parameters"].get("course_code") != "student"
                         or case["status"] != "completed" or case["validation"]["status"] != "passed" for case in cases):

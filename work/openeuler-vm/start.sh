@@ -5,7 +5,21 @@ cd -- "$VM_DIR"
 if test -f vm.pid && test -r "/proc/$(cat vm.pid)/cmdline" && grep -aq 'experiment.qcow2' "/proc/$(cat vm.pid)/cmdline"; then
  echo 'Experiment VM already running'; exit 0
 fi
-test -f verified-image.qcow2.xz
+required=(qemu-system-x86_64 qemu-img cloud-localds ssh-keygen)
+if ! test -f base.qcow2; then required+=(xz); fi
+missing=()
+for tool in "${required[@]}"; do
+ if ! command -v "$tool" >/dev/null; then missing+=("$tool"); fi
+done
+if (( ${#missing[@]} )); then
+ printf 'Missing VM startup tools: %s\n' "${missing[*]}" >&2
+ echo 'On Ubuntu, check the qemu-system-x86, qemu-utils, cloud-image-utils, openssh-client and xz-utils packages.' >&2
+ exit 2
+fi
+if ! test -f verified-image.qcow2.xz; then
+ echo "Missing verified OpenEuler image: $VM_DIR/verified-image.qcow2.xz" >&2
+ exit 2
+fi
 if ! test -f base.qcow2; then
  xz -dc verified-image.qcow2.xz > base.qcow2.partial
  mv base.qcow2.partial base.qcow2

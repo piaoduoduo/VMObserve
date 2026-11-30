@@ -8,6 +8,7 @@ from . import SCHEMA_VERSION
 from .common import digest, read_json, timestamp
 from .diagnosis import diagnose
 from .evidence import parse_case, validate_measurements
+from .student import CONTRACT_LOG, contract_checks
 
 
 def safe_child(root, relative):
@@ -83,6 +84,19 @@ def read_evidence(directory, case_id, kind, limit=2 * 1024 * 1024):
     return payload
 
 
+def replay_student_contract(root, grade, artifacts, artifact_errors):
+    if grade.get("status") != "passed" and grade.get("evidence") != CONTRACT_LOG:
+        return {**grade, "checks": []}
+    if CONTRACT_LOG not in artifacts or CONTRACT_LOG in artifact_errors:
+        return {"status": "unverified", "checks": [], "diagnostics": "Student contract output is missing or unverified."}
+    try:
+        checks = contract_checks(safe_child(root, CONTRACT_LOG).read_text(encoding="utf-8"))
+    except (OSError, ValueError, TypeError, KeyError) as exc:
+        return {"status": "failed", "checks": [], "diagnostics": str(exc), "evidence": CONTRACT_LOG}
+    return {"status": "passed" if all(row["status"] == "passed" for row in checks) else "failed",
+            "checks": checks, "evidence": CONTRACT_LOG}
+
+
 def load_run(directory):
     root = Path(directory).resolve()
     original, report_hash = read_hashed_report(root)
@@ -110,6 +124,9 @@ def load_run(directory):
                 artifact_errors[rel] = "artifact hash mismatch: " + rel
         except (OSError, ValueError) as exc:
             artifact_errors[rel] = f"artifact unavailable: {rel}: {exc}"
+    grade = report.get("student_contract")
+    if isinstance(grade, dict):
+        report["student_contract"] = replay_student_contract(root, grade, report.get("artifacts", {}), artifact_errors)
     if not legacy:
         report["environment"], conflict = recorded_environment(root, original)
         if conflict:

@@ -89,7 +89,7 @@ function history() {
   const filter = $('#environment').value;
   const list = sortedRuns(state.runs).filter(r => filter === 'all' || r.group === filter);
   $('#runs').innerHTML = list.map(r => {
-    const tag = r.group === 'example' ? '课内推荐样例 · ' : '';
+    const tag = {example: '课内推荐样例 · ', external: '外部记录 · '}[r.group] || '';
     const distro = friendlyDistro(r.distribution);
     const time = friendlyTime(r.run_id, true);
     const statusText = labels[r.status] || r.status;

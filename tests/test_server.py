@@ -84,6 +84,18 @@ class ServerTests(unittest.TestCase):
             self.assertEqual(items["import--broken"]["status"], "unreadable")
             self.assertEqual(items["example--20261120T120355.446473Z"]["status"], "completed")
 
+    def test_external_replay_registers_only_the_selected_directory(self):
+        fixtures = ROOT / "tests/fixtures"
+        selected = fixtures / "legacy-run"
+        app = Workbench("local", roots={}, run_dirs=[selected])
+        self.assertEqual([run["id"] for run in app.catalog()], ["external--legacy-run"])
+        self.assertEqual(app.directory("external--legacy-run"), selected.resolve())
+        for identifier in ("external--..", "external--unregistered", "external--legacy-run/report.json"):
+            with self.assertRaises(ValueError):
+                app.directory(identifier)
+        with self.assertRaisesRegex(ValueError, "report.json"):
+            Workbench("local", roots={}, run_dirs=[fixtures])
+
     def test_demand_pair_export_includes_same_repeat_and_evidence_checksums(self):
         run_id = "20261120T120355.446473Z"
         export = self.base + f"/api/export?id=example--{run_id}&format=demand-pair-csv"

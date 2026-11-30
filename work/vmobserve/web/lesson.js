@@ -63,7 +63,10 @@ async function loadObservation() {
   report = await api('/api/report?id=' + encodeURIComponent(identifier));
   $('#worksheet-evidence').href = '/#' + new URLSearchParams({run: identifier, topic:'evidence'});
   const c = query.has('case') ? report.cases.find(item => item.id === query.get('case')) : report.cases.find(item => item.suite === 'demand512');
-  if (!c?.data?.samples?.length || !['demand512','course'].includes(c.suite) || c.validation?.status === 'failed') {
+  const rejectedStudent = c?.parameters?.course_code === 'student' && report.student_contract
+    && report.student_contract.status !== 'passed';
+  if (!c?.data?.samples?.length || !['demand512','course'].includes(c.suite)
+    || c.validation?.status === 'failed' || rejectedStudent) {
     $('#error').textContent = '这份记录缺少可引用的按需调页数据。请到原始证据查看原因。';
     return;
   }
@@ -144,13 +147,14 @@ function studentResult(report, identifier) {
   ]);
   const cases = report.cases.filter(item => item.suite === 'course')
     .sort((a,b) => b.parameters.requested_kib - a.parameters.requested_kib || a.parameters.repeat - b.parameters.repeat);
-  const status = {passed:'通过', compile_failed:'编译失败', failed:'未通过', timeout:'超时', cancelled:'已取消'};
+  const status = {passed:'通过', compile_failed:'编译失败', failed:'未通过', timeout:'超时', cancelled:'已取消', unverified:'证据未通过核验'};
   const measurements = grade.status === 'passed' ? table(['申请量', '阶段校验', '写完 RSS', '写完当步次缺页'], cases.map(item => {
     const final = item.data?.samples.find(sample => sample.phase === 'write_all');
     return [kib(item.parameters.requested_kib), item.validation?.status === 'passed' ? '通过' : item.status,
       final?.mapping_present ? kib(final.rss_kib) : null, final?.action_minor];
   })) : '';
-  const first = cases.findIndex(item => item.validation?.status === 'passed' && item.data?.samples?.length);
+  const first = grade.status === 'passed'
+    ? cases.findIndex(item => item.validation?.status === 'passed' && item.data?.samples?.length) : -1;
   const worksheet = first >= 0 ? new URLSearchParams({run: identifier, case: cases[first].id}) : null;
   if (worksheet && verification) worksheet.set('verification', '1');
   const targets = worksheet ? `<p><a href="/lesson?${esc(worksheet)}#case-observation">引用这次实测完成作答</a></p>` : '';

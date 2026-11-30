@@ -3,6 +3,7 @@ import copy
 import json
 from pathlib import Path
 import sys
+import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "work"))
@@ -11,7 +12,8 @@ from vmobserve.runner import parser, plan_cases
 from vmobserve.server import experiment_args, Workbench
 from vmobserve.diagnosis import diagnose
 import test_allocator
-from vmobserve.student import CONDITIONS, CONTRACT_CASES, compare_student_runs, contract_checks
+from vmobserve.student import CONDITIONS, CONTRACT_CASES, CONTRACT_LOG, compare_student_runs, contract_checks
+from vmobserve.replay import replay_student_contract
 from vmobserve.allocator import parse_allocator, validate_allocator
 
 
@@ -88,6 +90,25 @@ class ControlsTests(unittest.TestCase):
         rows.pop()
         with self.assertRaises(ValueError):
             read()
+
+    def test_replay_rebuilds_student_grade_from_manifested_output(self):
+        cached = {"status": "passed", "checks": [{"status": "passed"}], "evidence": CONTRACT_LOG}
+        rows = [{"check": name, "stride": stride, "previous": previous, "limit": limit,
+                 "returned": limit, "memory_ok": name != "empty_stage"}
+                for name, (stride, previous, limit) in CONTRACT_CASES.items()]
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            log = folder / CONTRACT_LOG
+            log.parent.mkdir()
+            log.write_text("\n".join(json.dumps(row) for row in rows), encoding="utf-8")
+            grade = replay_student_contract(folder, cached, {CONTRACT_LOG: "hash"}, {})
+            self.assertEqual(grade["status"], "failed")
+            self.assertEqual([row["status"] for row in grade["checks"]],
+                             ["failed", "passed", "passed", "passed"])
+            self.assertEqual(replay_student_contract(folder, cached, {}, {})["status"], "unverified")
+            errors = {CONTRACT_LOG: "artifact hash mismatch"}
+            self.assertEqual(replay_student_contract(folder, cached, {CONTRACT_LOG: "hash"}, errors)["status"],
+                             "unverified")
 
     def test_student_acceptance_distinguishes_environment_and_duplicate_run(self):
         env = {key: "known" for key in CONDITIONS}
