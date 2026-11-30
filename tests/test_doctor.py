@@ -263,7 +263,7 @@ class DoctorTests(unittest.TestCase):
         host = Host()
         inspect_guest(host, PurePosixPath("/tmp/VM Observe/$test"))
         argv, timeout = host.calls[-1]
-        self.assertEqual(timeout, 20)
+        self.assertEqual(timeout, 30)
         self.assertEqual(argv, ["bash", "-s"])
         script = host.inputs[-1]
         self.assertIn(shlex.quote("/tmp/VM Observe/$test/config.sh"), script)
@@ -276,11 +276,9 @@ class DoctorTests(unittest.TestCase):
         host = Host()
         host.system = "Windows"
         path = Path("C:/VM Observe/$test")
-        host.results[("wsl", "-d", "Ubuntu", "--exec", "wslpath", "-a", path.as_posix())] = {
-            "status": "passed", "detail": "/mnt/c/VM Observe/$test"}
         inspect_guest(host, path)
-        self.assertEqual(host.calls[-1][0], ["wsl", "-d", "Ubuntu", "--exec", "bash", "-s"])
-        self.assertIn(shlex.quote("/mnt/c/VM Observe/$test/config.sh"), host.inputs[-1])
+        self.assertEqual(host.calls, [(["wsl", "-d", "Ubuntu", "--cd", str(path), "--exec", "bash", "-s"], 30)])
+        self.assertIn("source ./config.sh", host.inputs[-1])
 
     def test_script_input_uses_utf8_without_a_second_stdin_argument(self):
         result = subprocess.CompletedProcess(["bash", "-s"], 0, stdout=b"ok", stderr=b"")

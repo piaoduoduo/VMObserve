@@ -23,17 +23,16 @@ print(json.dumps(dict(system=platform.system(), kernel=platform.release(),
 
 def inspect_guest(probe, vm):
     if probe.system == "Windows":
-        result = probe.command(["wsl", "-d", configured_wsl_distro(), "--exec", "wslpath", "-a", vm.as_posix()])
-        if result["status"] != "passed" or not result["detail"].startswith("/"):
-            return {"status": "failed", "detail": "无法将项目目录转换成 WSL 路径"}
-        prefix, directory = ["wsl", "-d", configured_wsl_distro(), "--exec", "bash"], result["detail"]
+        prefix = ["wsl", "-d", configured_wsl_distro(), "--cd", str(vm), "--exec", "bash"]
+        config = "./config.sh"
     else:
-        prefix, directory = ["bash"], str(vm)
+        prefix = ["bash"]
+        config = str(vm / "config.sh")
     # Options before SSH_OPTS take priority over its accept-new default.
     command = "python3 -c " + shlex.quote(GUEST_CODE)
     # Feed shell source via stdin: passing a quoted multiline -c argument
     # through wsl.exe can expand $1/$2 in an intermediate shell on Windows.
-    script = "set -eu\nsource " + shlex.quote(directory + "/config.sh") + "\n" + '''
+    script = "set -eu\nsource " + shlex.quote(config) + "\n" + '''
 ssh -o StrictHostKeyChecking=yes -o UpdateHostKeys=no -o BatchMode=yes -o ConnectionAttempts=1 \\
     "${SSH_OPTS[@]}" -p "$VM_PORT" root@127.0.0.1 ''' + shlex.quote(command) + "\n"
-    return probe.command([*prefix, "-s"], timeout=20, input_text=script)
+    return probe.command([*prefix, "-s"], timeout=30, input_text=script)
