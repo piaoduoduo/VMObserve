@@ -106,7 +106,9 @@ class Workbench:
                         continue
                     data = read_json(manifest)
                     env, issue = recorded_environment(directory, data)
-                    items.append({"id": f"{group}--{entry.name}", "run_id": entry.name,
+                    run_id = data.get("run_id")
+                    items.append({"id": f"{group}--{entry.name}",
+                                  "run_id": run_id if isinstance(run_id, str) and run_id else entry.name,
                                   "group": group, "kernel": env.get("kernel", "unknown"),
                                   "distribution": env.get("distribution", {}).get("PRETTY_NAME") or env.get("system") or "环境未核验",
                                   "execution_context": env.get("execution_context"),

@@ -99,7 +99,7 @@ wsl --install -d Ubuntu --no-launch --web-download --location C:\Users\Crier\App
 c6af522d36d659b66da668cc4eb86b032a9cff05a95a0e37505a63e70ed585dc
 ```
 
-镜像原样保存到被忽略的 `work/openeuler-vm/verified-image.qcow2.xz`。通过 `./work/vm.ps1 start` 使用现有脚本创建 backing image、独立写入层和 cloud-init seed，启动 TCG 2 核/2 GiB 客体。项目 SSH 私钥保留在 Ubuntu 的 `/root/proj5-vm/`，不复制到仓库。第一次信任客体前，须将 `ssh-keyscan` 收集的公钥指纹与客体串口日志中的指纹核对；不把 keyscan 本身视为身份验证。
+镜像原样保存到被忽略的 `work/openeuler-vm/verified-image.qcow2.xz`。首次创建基础磁盘时，启动脚本先核对上述 SHA256。校验和解压可能需要几分钟。客体启动后若学生专用诊断提示缺少 GCC，先在客体内从发行版软件源安装 GCC 和 glibc 开发组件，再运行学生判题。宿主缺少 QEMU、cloud-localds 等工具时，会在解压前列出缺项。未配置状态目录时，普通 WSL 用户的 SSH 状态保存在 Linux 家目录 `~/.local/state/vmobserve/openeuler-vm/`（设置了 `XDG_STATE_HOME` 时使用其对应位置）；已有的 root 实例仍可使用 `/root/proj5-vm`。通过 `./work/vm.ps1 start` 使用现有脚本创建 backing image、独立写入层和 cloud-init seed，启动 TCG 2 核/2 GiB 客体。项目 SSH 私钥保留在 Ubuntu 的 `/root/proj5-vm/`，不复制到仓库。第一次信任客体前，须将 `ssh-keyscan` 收集的公钥指纹与客体串口日志中的指纹核对；不把 keyscan 本身视为身份验证。
 
 独立的真实验收脚本在运行 QEMU 的 Ubuntu/Linux 内执行：
 

@@ -95,6 +95,13 @@ class ServerTests(unittest.TestCase):
                 app.directory(identifier)
         with self.assertRaisesRegex(ValueError, "report.json"):
             Workbench("local", roots={}, run_dirs=[fixtures])
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "renamed-copy"
+            folder.mkdir()
+            write_json(folder / "report.json", {"run_id": "original-id", "cases": []})
+            rows = Workbench("local", roots={}, run_dirs=[folder]).catalog()
+            self.assertEqual([(r["id"], r["run_id"]) for r in rows],
+                             [("external--renamed-copy", "original-id")])
 
     def test_demand_pair_export_includes_same_repeat_and_evidence_checksums(self):
         run_id = "20261120T120355.446473Z"

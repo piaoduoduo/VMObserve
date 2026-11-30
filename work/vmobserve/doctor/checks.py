@@ -215,10 +215,16 @@ def _vm(root, probe, add, connect, guest_lab):
     for name in ("config.sh", "status.sh", "start.sh", "retest.sh"):
         add("vm.file." + name, "passed" if probe.exists(vm / name) else "missing", name,
             "完整检出 work/openeuler-vm 脚本。")
-    image = probe.exists(vm / "verified-image.qcow2.xz")
-    add("vm.image", "passed" if image else "warning",
-        "启动脚本要求的压缩镜像存在；未校验镜像内容" if image else "未找到启动脚本要求的 verified-image.qcow2.xz",
-        "仓库不附带镜像。已有运行中的 VM 仍可能可连接；新建/启动需另行准备镜像。", required=False)
+    archive = probe.exists(vm / "verified-image.qcow2.xz")
+    base = probe.exists(vm / "base.qcow2")
+    if base:
+        image_detail = "已有基础磁盘；未校验磁盘内容"
+    elif archive:
+        image_detail = "首次启动所需的压缩镜像存在；未校验镜像内容"
+    else:
+        image_detail = "未找到基础磁盘或首次启动所需的 verified-image.qcow2.xz"
+    add("vm.image", "passed" if base or archive else "warning", image_detail,
+        "仓库不附带镜像。首次启动前按环境说明准备官方镜像。", required=False)
     if probe.system == "Windows":
         if not probe.which("wsl"):
             add("wsl", "missing", "未找到 wsl.exe", "安装 WSL，并配置用于启动虚拟机的发行版。")
