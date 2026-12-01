@@ -14,6 +14,11 @@ from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import ProxyHandler, build_opener
 
+WORK = Path(__file__).resolve().parent
+# The bundled Windows Python uses an isolated ._pth and omits the script directory.
+if str(WORK) not in sys.path:
+    sys.path.insert(0, str(WORK))
+
 from vmobserve.common import digest
 from vmobserve.export import PROCESS_EVIDENCE_SCHEMA, demand_process_evidence
 from vmobserve.group3 import DEMAND_PHASES
@@ -22,7 +27,6 @@ from vmobserve.server import Workbench, handler_for
 from vmobserve.smaps import parse_mappings
 from vmobserve.student import compare_student_runs, verify_student_run
 
-WORK = Path(__file__).resolve().parent
 EXAMPLES = WORK.parent / "examples"
 RECORD_ROOTS = (EXAMPLES, WORK / "runs", WORK / "openeuler-vm" / "guest-runs")
 BASELINE = "20261118T013159.221864Z"
