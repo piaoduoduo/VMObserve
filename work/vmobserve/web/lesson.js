@@ -9,7 +9,11 @@ const key = 'vmobserve-demand-worksheet-v1' + (verification ? '-ui-test' : '');
 const answerOrigin = verification ? 'ui_verification' : 'learner_notes';
 if (verification) document.querySelector('h1').textContent += '（界面检查模式）';
 
-let report, identifier, selectedCase, notes = { prediction: '', explanation: '', records: [] };
+const fields = {prediction: '#prediction', explanation: '#explanation', result_notes: '#result-notes',
+  own_trial: '#own-trial', extension: '#extension'};
+const notes = {records: [], drafts: {}};
+let report, identifier, selectedCase;
+let draftId = 'unbound';
 
 async function api(path, options) {
   const r = await fetch(path, options);
@@ -18,13 +22,36 @@ async function api(path, options) {
   return data;
 }
 
-function persist() {
-  notes.prediction = $('#prediction').value;
-  notes.explanation = $('#explanation').value;
-  notes.result_notes = $('#result-notes').value;
-  notes.own_trial = $('#own-trial').value;
-  notes.extension = $('#extension').value;
-  notes.updated_at = new Date().toISOString();
+function formValues() {
+  return Object.fromEntries(Object.entries(fields).map(([name, selector]) => [name, $(selector).value]));
+}
+
+function hasText(draft) {
+  return Object.keys(fields).some(name => typeof draft?.[name] === 'string' && draft[name].trim());
+}
+
+function updateRecovery() {
+  $('#restore-unbound').hidden = draftId === 'unbound' || !hasText(notes.drafts.unbound) || hasText(formValues());
+}
+
+function showDraft(draft) {
+  for (const [name, selector] of Object.entries(fields)) {
+    $(selector).value = typeof draft?.[name] === 'string' ? draft[name] : '';
+  }
+  updateRecovery();
+}
+
+function persist(record) {
+  try {
+    const saved = JSON.parse(localStorage.getItem(key));
+    if (saved?.drafts) notes.drafts = {...notes.drafts, ...saved.drafts};
+    if (Array.isArray(saved?.records) && saved.records.length >= notes.records.length) notes.records = saved.records;
+  } catch {
+    // The current form and the in-memory drafts remain available for export.
+  }
+  notes.drafts[draftId] = {...formValues(), phase: $('#lesson-phase')?.value || '', updated_at: new Date().toISOString()};
+  if (record) notes.records.push(record);
+  updateRecovery();
   try {
     localStorage.setItem(key, JSON.stringify(notes));
     $('#save-status').textContent = '草稿已自动保存在本机浏览器里。';
@@ -71,35 +98,33 @@ async function loadObservation() {
     return;
   }
   selectedCase = c;
+  draftId = 'evidence:' + JSON.stringify([report.original_report_sha256, c.id]);
+  showDraft(notes.drafts[draftId]);
   $('#provenance').textContent = (report.data_origin === 'real_execution' ? '实测回放' : '保存的记录') + ' · ' + (report.environment?.distribution?.PRETTY_NAME || report.environment?.system || '系统未记录');
   showCase(c);
   bindObservationEvidence(c, query.get('phase'));
 }
 
-$('#prediction').addEventListener('input', persist);
-$('#explanation').addEventListener('input', persist);
-$('#result-notes').addEventListener('input', persist);
-$('#extension').addEventListener('input', persist);
-$('#own-trial').addEventListener('input', persist);
+for (const selector of Object.values(fields)) $(selector).addEventListener('input', () => persist());
+$('#restore-unbound').addEventListener('click', () => {
+  showDraft(notes.drafts.unbound);
+  persist();
+});
 
 $('#save-record').addEventListener('click', () => {
-  persist();
-  if (!binding()) {
+  const evidence = binding();
+  if (!evidence) {
+    persist();
     $('#record-status').textContent = '这页还没有可引用的实测。草稿已保留，可以先导出笔记。';
     return;
   }
-  notes.records.push({
+  persist({
     saved_at: new Date().toISOString(),
-    prediction: notes.prediction,
-    explanation: notes.explanation,
-    result_notes: notes.result_notes,
-    extension: notes.extension,
-    own_trial: notes.own_trial,
-    evidence: binding(),
+    ...formValues(),
+    evidence,
     assessment: 'not_graded',
     answer_origin: answerOrigin
   });
-  persist();
   $('#record-status').textContent = `已保存第 ${notes.records.length} 条学习记录，并绑定了当前选中的实验证据。`;
 });
 
@@ -110,7 +135,9 @@ $('#export-notes').addEventListener('click', () => {
     answer_origin: answerOrigin,
     assessment: 'not_graded',
     exported_at: new Date().toISOString(),
-    ...notes,
+    ...formValues(),
+    updated_at: notes.drafts[draftId].updated_at,
+    records: notes.records,
     draft_selected_evidence: binding()
   }, null, 2)], { type: 'application/json' });
   const link = document.createElement('a');
@@ -124,17 +151,15 @@ try {
   const saved = localStorage.getItem(key);
   if (saved) {
     const parsed = JSON.parse(saved);
-    if (typeof parsed.prediction === 'string' && typeof parsed.explanation === 'string' && Array.isArray(parsed.records)) notes = parsed;
+    if (Array.isArray(parsed.records)) notes.records = parsed.records;
+    if (parsed.drafts && typeof parsed.drafts === 'object' && !Array.isArray(parsed.drafts)) notes.drafts = parsed.drafts;
+    else if (hasText(parsed)) notes.drafts.unbound = parsed;
   }
 } catch (e) {
   $('#save-status').textContent = '读取之前的草稿时遇到格式问题，未清除原有内容。';
 }
 
-$('#prediction').value = notes.prediction;
-$('#explanation').value = notes.explanation;
-$('#result-notes').value = notes.result_notes || '';
-$('#extension').value = notes.extension || '';
-$('#own-trial').value = notes.own_trial || '';
+showDraft(notes.drafts.unbound);
 
 function studentResult(report, identifier) {
   const grade = report.student_contract;
@@ -226,7 +251,8 @@ function bindObservationEvidence(c, requestedPhase) {
     cases.sort((a,b) => b.parameters.requested_kib - a.parameters.requested_kib || a.parameters.repeat - b.parameters.repeat);
   }
   const caseIndex = cases.indexOf(c);
-  if (phases.includes(requestedPhase)) picker.value = requestedPhase;
+  const restoredPhase = requestedPhase ?? notes.drafts[draftId]?.phase;
+  if (phases.includes(restoredPhase)) picker.value = restoredPhase;
   details.hidden = !c.artifacts?.jsonl;
   const query = new URLSearchParams({id: identifier, case: c.id, kind: 'jsonl'});
   let samples;
@@ -272,7 +298,16 @@ function bindObservationEvidence(c, requestedPhase) {
     raw.textContent = rows.length ? rows.map(row => `L${row.line}  ${row.text}`).join('\n') : '该阶段缺少采样原文。';
   }
 
-  picker.addEventListener('change', sync);
+  picker.addEventListener('change', () => {
+    const page = new URL(location.href);
+    page.searchParams.set('run', identifier);
+    page.searchParams.set('case', c.id);
+    if (picker.value) page.searchParams.set('phase', picker.value);
+    else page.searchParams.delete('phase');
+    window.history.replaceState(null, '', page);
+    persist();
+    return sync();
+  });
   details.addEventListener('toggle', sync);
   sync();
 }
@@ -283,5 +318,5 @@ function showCase(c) {
   $('#case-observation').innerHTML = `<h3>${kib(size)} 分批写入</h3>
     <label>回答引用哪一步 <select id="lesson-phase"><option value="">对照整组六步</option>${c.data.samples.map((s,i) => `<option value="${esc(s.phase)}">${names[i]}</option>`).join('')}</select></label>
     <div class="table-wrap"><table><thead><tr><th>阶段</th><th>累计写入位置</th><th>目标映射 RSS</th><th>本步次缺页</th></tr></thead>
-    <tbody>${c.data.samples.map((s,i) => `<tr><td>${names[i]}</td><td>${s.written_positions ?? s.count}</td><td>${s.mapping_present ? kib(s.rss_kib) : '无目标映射'}</td><td>${s.action_minor}</td></tr>`).join('')}</tbody></table></div>`;
+    <tbody>${c.data.samples.map((s,i) => `<tr><td>${names[i]}</td><td>${s.phase === 'freed' ? '—' : esc(s.written_positions ?? s.count)}</td><td>${s.mapping_present ? kib(s.rss_kib) : '无目标映射'}</td><td>${s.action_minor}</td></tr>`).join('')}</tbody></table></div>`;
 }

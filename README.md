@@ -34,7 +34,7 @@ python -B work/verify_submission.py
 
 这条命令核对九份随仓实测。3.2 从原始 `smaps` 重算驻留量。3.3 核对 openEuler 和 WSL2 两套内核上的大页对照。首页的两份页表样例逐项比对原始 JSONL 与回放，核对同一地址的 Present 变化和父子 PFN 的分合。每份报告和原文都校验 SHA-256。通过后输出 JSON，失败时指出具体记录并返回非零退出码。[样例和实测读数](docs/FOCUS_BASELINE.md)
 
-下载 3.3 的同屏对照证据后，可离线复核单个文件。在项目根目录运行 `python -B work/verify_submission.py --process-evidence demand-process-evidence.json`。如果原始运行目录放在仓库以外，用 `--records` 指向包含这些运行目录的上一级。命令会从原报告重新生成对照，并列出与下载文件不一致的字段。
+下载 3.3 的同屏对照证据后，可离线复核单个文件。在项目根目录运行 `python -B work/verify_submission.py --process-evidence demand-process-evidence.json`。如果原始运行目录放在仓库以外，可以重复使用 `--records` 指向具体运行目录或它们的上一级。改过目录名时，直接指定具体目录即可按原运行编号和报告哈希复核。命令会从原报告重新生成对照，并列出与下载文件不一致的字段。
 
 ## 学生 C 编程实战
 

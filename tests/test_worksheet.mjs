@@ -1,0 +1,82 @@
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+
+test('worksheet preserves phase, isolates attempts and offers explicit legacy recovery', async () => {
+  const key = 'vmobserve-demand-worksheet-v1';
+  const store = new Map([[key, JSON.stringify({prediction: '以前的未绑定草稿', explanation: '', records: []})]]);
+  const phases = ['before_alloc', 'allocated', 'write_quarter', 'write_half', 'write_all', 'freed'];
+  const cases = [16384, 1].map(size => ({
+    id: `course-${size}`, suite: 'course',
+    parameters: {requested_kib: size, repeat: 1},
+    validation: {status: 'passed'},
+    data: {samples: phases.map(phase => ({phase, written_positions: 0, rss_kib: 0, action_minor: 0}))}
+  }));
+  const report = {
+    run_id: 'test-run', data_origin: 'real_execution', environment: {system: 'Linux'}, cases,
+    original_report_sha256: 'a'.repeat(64), integrity: {status: 'verified'}
+  };
+  const globals = {...Object.fromEntries(['location', 'window', 'document', 'localStorage', 'fetch']
+    .map(name => [name, globalThis[name]]))};
+  let controls;
+  const element = selector => {
+    if (!controls.has(selector)) controls.set(selector, {
+      value: '', innerHTML: '', hidden: true, listeners: {},
+      insertAdjacentHTML() {},
+      replaceChildren() {},
+      addEventListener(event, handler) { this.listeners[event] = handler; }
+    });
+    return controls.get(selector);
+  };
+  let visits = 0;
+  async function open(size, phase = '') {
+    controls = new Map();
+    globalThis.location = new URL(
+      `http://localhost/lesson?run=local--test-run&case=course-${size}` + (phase ? `&phase=${phase}` : ''));
+    const page = new URL('../work/vmobserve/web/lesson.js', import.meta.url);
+    page.searchParams.set('visit', ++visits);
+    await import(page.href);
+  }
+
+  try {
+    globalThis.document = {querySelector: element, querySelectorAll: () => []};
+    globalThis.window = {history: {replaceState(_state, _title, page) { globalThis.location = new URL(page); }}};
+    globalThis.localStorage = {getItem: name => store.get(name), setItem: (name, value) => store.set(name, value)};
+    globalThis.fetch = async path => Response.json(path.startsWith('/api/report?') ? report
+      : path === '/api/runs' ? [] : {original_ps: null});
+
+    await open(16384);
+    assert.equal(element('#prediction').value, '');
+    assert.equal(element('#restore-unbound').hidden, false);
+    element('#lesson-phase').value = 'write_quarter';
+    await element('#lesson-phase').listeners.change();
+    assert.equal(location.searchParams.get('phase'), 'write_quarter');
+    element('#prediction').value = '16 MiB 的预测';
+    element('#prediction').listeners.input();
+
+    await open(16384);
+    assert.equal(element('#prediction').value, '16 MiB 的预测');
+    assert.equal(element('#lesson-phase').value, 'write_quarter');
+    assert.match(element('#worksheet-evidence').href, /step=2/);
+    assert.match(element('#case-observation').innerHTML, /释放后<\/td><td>—/);
+    element('#save-record').listeners.click();
+    const [saved] = JSON.parse(store.get(key)).records;
+    assert.equal(saved.prediction, '16 MiB 的预测');
+    assert.equal(saved.evidence.phase, 'write_quarter');
+
+    await open(1);
+    assert.equal(element('#prediction').value, '');
+    assert.equal(element('#lesson-phase').value, '');
+    element('#restore-unbound').listeners.click();
+    assert.equal(element('#prediction').value, '以前的未绑定草稿');
+
+    await open(16384, 'write_half');
+    assert.equal(element('#prediction').value, '16 MiB 的预测');
+    assert.equal(element('#lesson-phase').value, 'write_half');
+    assert.match(element('#worksheet-evidence').href, /step=3/);
+  } finally {
+    for (const [name, value] of Object.entries(globals)) {
+      if (value === undefined) delete globalThis[name];
+      else globalThis[name] = value;
+    }
+  }
+});

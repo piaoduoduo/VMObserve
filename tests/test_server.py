@@ -4,6 +4,7 @@ import csv
 import io
 import json
 import hashlib
+import shutil
 import tempfile
 from pathlib import Path
 import sys
@@ -205,6 +206,27 @@ class ServerTests(unittest.TestCase):
             file.write_text('{"repeat":1,"repeat":2}', encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "duplicate JSON fields"):
                 verify_process_file(file, roots)
+
+    def test_process_evidence_rechecks_renamed_external_run_directories(self):
+        originals = [ROOT / "examples" / run for run in ("20261125T110630.221939Z", "20261125T110657.478995Z")]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            folders = [root / "team-copy-allow", root / "team-copy-disable"]
+            for original, folder in zip(originals, folders):
+                shutil.copytree(original, folder)
+            ids = [f"external--{folder.name}" for folder in folders]
+            reports = [load_run(folder) for folder in folders]
+            evidence = demand_process_evidence(ids, reports, 3, "write_quarter")
+            file = root / "process.json"
+            write_json(file, evidence)
+            self.assertEqual(verify_process_file(file, [root])["status"], "passed")
+            renamed = folders[0].rename(root / "received-under-a-different-name")
+            receipt = verify_process_file(file, [renamed, folders[1]])
+            self.assertEqual(receipt["runs"][0]["run_id"], originals[0].name)
+            evidence["cases"][0]["run_id"] = originals[1].name
+            write_json(file, evidence)
+            with self.assertRaisesRegex(ValueError, "no matching original report"):
+                verify_process_file(file, [renamed, folders[1]])
 
     def test_process_evidence_rejects_incompatible_records(self):
         paths = ["20261125T110630.221939Z", "20261125T110657.478995Z"]
