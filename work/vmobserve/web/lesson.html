@@ -27,7 +27,8 @@
 
   <section class="course-intro" id="student-lab">
     <h2>C 编程实战 · 分阶段写入</h2>
-    <p>把 <code>work/lessons/demand/student.h</code> 另存为自己的 C 源码，只实现 <code>course_touch</code>。在目标 Linux 中先查环境，再运行自动判题。</p>
+    <p>试用包已带 <code>student.c</code>，直接在里面实现 <code>course_touch</code>。从仓库开始时，把 <code>work/lessons/demand/student.h</code> 复制为项目根目录下的 <code>student.c</code>。</p>
+    <p>Windows 离线试用包可以双击 <code>03_运行C判题.cmd</code>。在 Linux 终端中可以运行以下命令。</p>
     <pre>python3 -B work/doctor.py --profile student
 python3 -B work/run_all.py --suite course --course-code student --student-source ./student.c --repeats 1</pre>
     <details>
@@ -55,6 +56,10 @@ python3 -B work/run_all.py --suite course --course-code student --student-source
     <p id="provenance" class="muted"></p>
     <p id="error" role="alert"></p>
     <div id="case-observation"></div>
+    <details id="worksheet-jsonl" class="secondary-fold" hidden>
+      <summary>查看这一步的 JSONL 原文</summary>
+      <pre id="worksheet-jsonl-lines"></pre>
+    </details>
     <a id="worksheet-evidence" href="/#topic=evidence">查看原始证据</a>
   </section>
 
