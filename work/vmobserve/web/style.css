@@ -116,8 +116,9 @@ code {
 
 /* Light-Mist Course Rail + Clean Stage */
 .app-frame {
+  --rail-width: 248px;
   display: grid;
-  grid-template-columns: 248px minmax(0, 1fr);
+  grid-template-columns: var(--rail-width) minmax(0, 1fr);
   min-height: 100vh;
 }
 
@@ -1069,7 +1070,7 @@ dialog::backdrop { background: rgba(15, 23, 42, .48); }
 
 /* Responsive */
 @media (max-width: 1020px) {
-  .app-frame { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
+  .app-frame { --rail-width: 0px; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
   .course-rail { padding: 10px 14px; border-right: 0; border-bottom: 1px solid var(--rail-border); }
   .rail-brand { padding: 0 0 8px; margin-bottom: 8px; }
   .rail-brand span { display: none; }
@@ -1438,9 +1439,35 @@ dialog::backdrop { background: rgba(15, 23, 42, .48); }
 .map-total { font-size: 14px; margin: 12px 0 8px; }
 .map-total strong { color: var(--ink-secondary); }
 .map-empty { background: var(--surface-soft); border: 1px dashed var(--line-strong); color: var(--muted); padding: 18px; }
-.seq-navigation { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; border-top: 1px solid var(--line); padding-top: 16px; margin-top: 16px; }
-.seq-navigation .raw-links { margin: 0; }
-.step-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; margin-left: auto; }
+.seq-navigation {
+  position: fixed;
+  inset-inline: var(--rail-width) 0;
+  bottom: 0;
+  z-index: 20;
+  padding: 8px clamp(12px, 2.6vw, 30px) calc(8px + env(safe-area-inset-bottom, 0px));
+  background: var(--surface);
+  border-top: 1px solid var(--line);
+  box-shadow: 0 -4px 16px rgba(15, 23, 42, .08);
+}
+.stage-main:has(.seq-navigation) { padding-bottom: calc(100px + env(safe-area-inset-bottom, 0px)); }
+html:has(.seq-navigation) { scroll-padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
+.step-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  max-width: 960px;
+  margin-inline: auto;
+}
+.step-controls > button, .step-controls > a {
+  min-height: 44px;
+  max-width: 100%;
+  padding-inline: clamp(6px, 2vw, 15px);
+  overflow-wrap: anywhere;
+}
+.step-controls > :first-child { justify-self: start; }
+.step-controls > :last-child { justify-self: end; text-align: center; }
+.replay-progress { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .mobile-menu { display: none; }
 .lesson-page { width: 100%; min-width: 0; }
 .demand-heading label { min-width: 0; max-width: 100%; }

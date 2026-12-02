@@ -5,8 +5,28 @@ cd -- "$VM_DIR"
 if test -f vm.pid && test -r "/proc/$(cat vm.pid)/cmdline" && grep -aq 'experiment.qcow2' "/proc/$(cat vm.pid)/cmdline"; then
  echo 'Experiment VM already running'; exit 0
 fi
-test -f verified-image.qcow2.xz
+required=(qemu-system-x86_64 qemu-img cloud-localds)
+if ! test -f "$VM_KEY"; then required+=(ssh-keygen); fi
+if ! test -f base.qcow2; then required+=(sha256sum xz); fi
+missing=()
+for tool in "${required[@]}"; do
+ if ! command -v "$tool" >/dev/null; then missing+=("$tool"); fi
+done
+if (( ${#missing[@]} )); then
+ printf 'Missing VM startup tools: %s\n' "${missing[*]}" >&2
+ echo 'On Ubuntu, check the qemu-system-x86, qemu-utils, cloud-image-utils, openssh-client and xz-utils packages.' >&2
+ exit 2
+fi
 if ! test -f base.qcow2; then
+ if ! test -f verified-image.qcow2.xz; then
+  echo "Missing verified openEuler image: $VM_DIR/verified-image.qcow2.xz" >&2
+  exit 2
+ fi
+ if ! printf '%s  %s\n' c6af522d36d659b66da668cc4eb86b032a9cff05a95a0e37505a63e70ed585dc verified-image.qcow2.xz | sha256sum --check --status; then
+  echo 'openEuler image SHA256 does not match the official 24.03 LTS archive.' >&2
+  exit 2
+ fi
+ echo 'Preparing the openEuler base disk; first boot can take several minutes.'
  xz -dc verified-image.qcow2.xz > base.qcow2.partial
  mv base.qcow2.partial base.qcow2
 fi

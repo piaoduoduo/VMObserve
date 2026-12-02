@@ -30,11 +30,11 @@ python work/doctor.py --profile vm --connect --guest-lab student
 
 此选项可能启动配置的 WSL 发行版，但不启动或重建 QEMU VM。Windows 启动器、本地服务和环境诊断共用 `VMOBSERVE_WSL_DISTRO`，默认 `Ubuntu`。配置不同发行版时，先用 `wsl -l -q` 核对实际名称，再设置 `$env:VMOBSERVE_WSL_DISTRO = '实际名称'`。它使用现有 `config.sh` 的端口、密钥路径和 known_hosts 配置，通过固定的回环地址连接已有客体，只读取系统信息、自身 smaps 和工具可定位性。
 
-连接强制 `StrictHostKeyChecking=yes`、`UpdateHostKeys=no` 和非交互认证，不接受新主机密钥，也不写入 known_hosts。若尚无信任记录，应先按既有 VM 配置流程核对主机密钥。Windows 使用 `wsl --exec bash -s`，通过标准输入传送脚本；路径和远端命令使用 shell 转义，避免中间 shell 提前解释变量。
+连接强制 `StrictHostKeyChecking=yes`、`UpdateHostKeys=no` 和非交互认证，不接受新主机密钥，也不写入 known_hosts。若尚无信任记录，应先按既有 VM 配置流程核对主机密钥。Windows 使用 `wsl --cd` 直接进入项目目录，再用 `bash -s` 从标准输入读取脚本，避免额外启动一次 WSL 做路径转换，也避免中间 shell 提前解释脚本变量。
 
 默认 `--profile vm` 仅在 Windows 上调用 `wsl --list --quiet`，不会启动发行版、连接 SSH、读取私钥内容或查询客体。由于客体条件没有验证，正常情况下结果是 `incomplete`。连接后会核对 openEuler、GCC、Python、strace、file、ldd、readelf 和 smaps。仅准备学生 C 实战时，加 `--guest-lab student`，按该实验的实际需求检查 openEuler、GCC、Python、smaps 和客体基础页尺寸。编译与测量以实跑记录为准。
 
-每条本地命令超时 5 秒，连接命令超时 20 秒。超时会报告失败；Windows 终止 WSL 客户端不等同于证明远端进程树已清理。这里的远端命令仅进行短暂的只读检查，SSH 本身另有连接和保活时限。
+每条本地命令超时 5 秒，连接命令超时 30 秒。超时会报告失败；Windows 终止 WSL 客户端不等同于证明远端进程树已清理。这里的远端命令仅进行短暂的只读检查，SSH 本身另有连接和保活时限。
 
 ## 输出与退出码
 
@@ -99,7 +99,7 @@ wsl --install -d Ubuntu --no-launch --web-download --location C:\Users\Crier\App
 c6af522d36d659b66da668cc4eb86b032a9cff05a95a0e37505a63e70ed585dc
 ```
 
-镜像原样保存到被忽略的 `work/openeuler-vm/verified-image.qcow2.xz`。通过 `./work/vm.ps1 start` 使用现有脚本创建 backing image、独立写入层和 cloud-init seed，启动 TCG 2 核/2 GiB 客体。项目 SSH 私钥保留在 Ubuntu 的 `/root/proj5-vm/`，不复制到仓库。第一次信任客体前，须将 `ssh-keyscan` 收集的公钥指纹与客体串口日志中的指纹核对；不把 keyscan 本身视为身份验证。
+镜像原样保存到被忽略的 `work/openeuler-vm/verified-image.qcow2.xz`。首次创建基础磁盘时，启动脚本先核对上述 SHA256。校验和解压可能需要几分钟。客体启动后若学生专用诊断提示缺少 GCC，先在客体内从发行版软件源安装 GCC 和 glibc 开发组件，再运行学生判题。宿主缺少 QEMU、cloud-localds 等工具时，会在解压前列出缺项。未配置状态目录时，普通 WSL 用户的 SSH 状态保存在 Linux 家目录 `~/.local/state/vmobserve/openeuler-vm/`（设置了 `XDG_STATE_HOME` 时使用其对应位置）；已有的 root 实例仍可使用 `/root/proj5-vm`。通过 `./work/vm.ps1 start` 使用现有脚本创建 backing image、独立写入层和 cloud-init seed，启动 TCG 2 核/2 GiB 客体。项目 SSH 私钥保留在 Ubuntu 的 `/root/proj5-vm/`，不复制到仓库。第一次信任客体前，须将 `ssh-keyscan` 收集的公钥指纹与客体串口日志中的指纹核对；不把 keyscan 本身视为身份验证。
 
 独立的真实验收脚本在运行 QEMU 的 Ubuntu/Linux 内执行：
 

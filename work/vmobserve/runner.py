@@ -229,6 +229,8 @@ def run(args):
                                   f"expected {check['expected_byte']}", flush=True)
                 if grade.get("diagnostics"):
                     print(grade["diagnostics"], file=sys.stderr, flush=True)
+                print("Review the grading result at /lesson#student-lab. Fix course_touch and rerun the same command.",
+                      flush=True)
                 for case in report["cases"]:
                     if case["suite"] == "course":
                         case["error"] = {"code": "student_contract_failed", "message": "Fix the C access contract before measuring pages."}

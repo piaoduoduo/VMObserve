@@ -14,7 +14,7 @@ from urllib.parse import parse_qs, urlparse
 from .common import configured_wsl_distro, execute, read_json, run_id, timestamp, write_json
 from .cow import COW_CHOICES
 from .export import csv_text, demand_pair_csv, demand_process_evidence, html_text
-from .replay import load_run, read_evidence, recorded_environment, safe_child
+from .replay import load_run, read_evidence, recorded_environment, safe_child, validate_manifest
 from .runner import WORK
 from .systems import LABS
 
@@ -76,18 +76,27 @@ def experiment_args(mode, pattern="sparse", cow_fraction="all", group4_task="all
 
 
 class Workbench:
-    def __init__(self, executor, roots=None):
+    def __init__(self, executor, roots=None, run_dirs=()):
         self.executor = executor
         self.roots = roots if roots is not None else {"openeuler": WORK / "openeuler-vm/guest-runs", "local": WORK / "runs",
                                                        "example": WORK.parent / "examples"}
+        self.external_runs = {}
+        for folder in run_dirs:
+            folder = Path(folder).resolve()
+            if not safe_child(folder, "report.json").is_file():
+                raise ValueError(f"运行目录中没有 report.json：{folder}")
+            if self.external_runs.setdefault(folder.name, folder) != folder:
+                raise ValueError(f"外部运行目录名称重复：{folder.name}")
         self.token = secrets.token_urlsafe(32)
         self.lock = threading.Lock()
         self.job = None
 
     def catalog(self):
+        groups = [(group, root, sorted(root.glob("*"), reverse=True)) for group, root in self.roots.items()]
+        groups.extend(("external", directory.parent, (directory,)) for directory in self.external_runs.values())
         items = []
-        for group, root in self.roots.items():
-            for entry in sorted(root.glob("*"), reverse=True):
+        for group, root, entries in groups:
+            for entry in entries:
                 try:
                     directory = safe_child(root, entry.name)
                     if not directory.is_dir():
@@ -95,9 +104,11 @@ class Workbench:
                     manifest = safe_child(directory, "report.json")
                     if not manifest.is_file():
                         continue
-                    data = read_json(manifest)
+                    data = validate_manifest(read_json(manifest))
                     env, issue = recorded_environment(directory, data)
-                    items.append({"id": f"{group}--{entry.name}", "run_id": entry.name,
+                    run_id = data.get("run_id")
+                    items.append({"id": f"{group}--{entry.name}",
+                                  "run_id": run_id if isinstance(run_id, str) and run_id else entry.name,
                                   "group": group, "kernel": env.get("kernel", "unknown"),
                                   "distribution": env.get("distribution", {}).get("PRETTY_NAME") or env.get("system") or "环境未核验",
                                   "execution_context": env.get("execution_context"),
@@ -121,10 +132,13 @@ class Workbench:
 
     def directory(self, identifier):
         group, sep, name = identifier.partition("--")
-        if not sep or group not in self.roots or not name or "/" in name or "\\" in name:
+        if not sep or not name or "/" in name or "\\" in name:
             raise ValueError("unknown run")
-        path = safe_child(self.roots[group], name)
-        if not safe_child(path, "report.json").is_file():
+        if group == "external":
+            path = self.external_runs.get(name)
+        else:
+            path = safe_child(self.roots[group], name) if group in self.roots else None
+        if path is None or not safe_child(path, "report.json").is_file():
             raise ValueError("unknown run")
         return path
 
@@ -304,8 +318,14 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--executor", choices=("local", "openeuler-vm"), default=default_executor())
+    parser.add_argument("--run-dir", type=Path, action="append", default=[],
+                        help="add an exact run directory to read-only replay; may be repeated")
     args = parser.parse_args(argv)
-    server = ThreadingHTTPServer(("127.0.0.1", args.port), handler_for(Workbench(args.executor)))
+    try:
+        app = Workbench(args.executor, run_dirs=args.run_dir)
+    except (OSError, ValueError) as exc:
+        parser.error(str(exc))
+    server = ThreadingHTTPServer(("127.0.0.1", args.port), handler_for(app))
     print(f"Local workbench: http://127.0.0.1:{server.server_port} (executor: {args.executor})", flush=True)
     try:
         server.serve_forever()

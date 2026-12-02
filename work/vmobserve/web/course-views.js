@@ -108,14 +108,14 @@ function renderCourse() {
     <section class="seq-panel" id="sequence-result"><h2>${esc(step.title)}</h2><p><code>${esc(step.code)}</code></p><p>${esc(step.question)}</p>
     ${sample ? sampleReadings([['累计写入位置',sample.written_positions],['目标映射 RSS',sample.mapping_present ? kib(sample.rss_kib) : '无目标映射'],['本步次缺页',sample.action_minor]]) : missingReading()}
     <p>${esc(step.theory)}</p><details class="secondary-fold"><summary>查看这一步的原文</summary><div class="raw-links">${evidenceButtons(c,{phase:sample?.phase,stepLabel:step.title},['jsonl','smaps'])}</div></details>
-    <div class="seq-navigation">${stepControls(state.phase, courseSteps.length, `<a class="btn-link primary" href="${esc(notes)}">用这组数据写小结 →</a>`)}</div></section></section>`;
+    ${stepControls(state.phase, courseSteps.length, `<a class="btn-link primary" href="${esc(notes)}">用这组数据写小结 →</a>`)}</section></section>`;
 }
 
 const demandActions = {
   before_alloc: ['申请前', '申请内存前先拍一张快照，作为后面各步对照的起点。', '此时代码、栈等基础映射已经建好，程序还没向系统要目标大块。'],
   allocated: ['申请内存', '调用 malloc 申请 512 MiB，记下返回指针，先不写入。', '分配器取得一段虚拟地址。等程序第一次往里面写，内核再给触及的地址分配可写的物理页。'],
-  write_quarter: ['写到 ¼', '从起点写到 128 MiB，每隔 4 KiB 写 1 个字节（值 A）。', '第一次写到尚未映射物理页的地址时，CPU 触发缺页异常。Linux 为匿名内存分配已清零的页、更新页表，再让程序继续写。这种无须读取磁盘的缺页计为次缺页。'],
-  write_half: ['写到 ½', '从四分之一处接着写 B，写到 256 MiB 停下；前面写过的 A 保持不变。', '新触及的虚拟地址继续按需获得物理页，映射驻留（RSS）跟着推进而涨；前面写过的页直接写入，不会再缺页。'],
+  write_quarter: ['写到 ¼', '从起点按固定步长写入值 A，写到 128 MiB。', '第一次写到尚未映射物理页的地址时，CPU 触发缺页异常。Linux 为匿名内存分配已清零的页、更新页表，再让程序继续写。这种无须读取磁盘的缺页计为次缺页。'],
+  write_half: ['写到 ½', '从四分之一处接着写 B，写到 256 MiB 停下；前面写过的 A 保持不变。', '这一阶段访问新位置，目标映射的驻留量（RSS）可能继续增长。程序从上次停止处往后写。'],
   write_all: ['全部写完', '从一半处接着写 C，写到 512 MiB 末尾，预定位置全写过一遍。', '整片区域的访问点都配上了物理页。现在可以直接对比映射大小（虚拟）和 RSS（物理）。'],
   freed: ['释放后', '读回 A、B、C 核对内容，再调用 free。用旧地址查映射表。', '分配器可以用 munmap 把大块映射还给 Linux。查看这一步的 smaps，可以判断原地址所在的映射是否还在。']
 };
@@ -123,6 +123,10 @@ const demandActions = {
 function demandSteps(c) {
   return (c.data?.samples || []).map(sample => {
     let [title, program, kernel] = demandActions[sample.phase] || [sample.phase, '程序在这里记录了一次采样。', '可以用本步的原始映射核对驻留量。'];
+    const stride = c.data?.condition?.stride;
+    if (sample.phase === 'write_quarter' && Number.isSafeInteger(stride) && stride > 0) {
+      program = `从起点写到 128 MiB，每隔 ${kib(stride / 1024)} 写 1 个字节（值 A）。`;
+    }
     if (c.parameters.thp_advice && sample.phase === 'allocated') {
       program = '程序建立一段独立的 512 MiB 匿名映射，再对整段设置透明大页建议。';
       kernel = '映射建立后，内核可以等实际访问时再分配物理页。大页建议和实际驻留量可在下方对照。';
@@ -141,12 +145,13 @@ function demandSteps(c) {
       result += sample.mapping_present ? ` 看下方指标：映射大小变为 ${kib(sample.size_kib)}、RSS 为 ${kib(sample.rss_kib)}。` : ' 目标映射已不存在，因此映射大小和 RSS 均无读数。';
       if (c.data.values) result += ` 释放前共核对 ${c.data.values.checked} 个写入位置，不一致 ${c.data.values.mismatches} 处。`;
     } else {
-      result = `累计写过 ${sample.count} 个位置。这一步整个进程记录了 ${sample.action_minor} 次次缺页` +
-        (sample.action_major > 0 ? `、${sample.action_major} 次主缺页。` : '。');
+      const count = demandMeasurement(sample, 'count');
+      result = count === null ? '本步累计写入位置未记录。' : `累计写过 ${count.toLocaleString('zh-CN')} 个位置。`;
+      if (sample.action_major > 0) result += `这一步整个进程记录了 ${sample.action_major} 次主缺页。`;
       if (sample.huge_kib > 0) {
-        result += ` 原始 smaps 的 AnonHugePages 显示，目标映射用了 ${kib(sample.huge_kib)} 匿名大页。以 2 MiB 大页为例，一页就能覆盖 512 个相隔 4 KiB 的写入位置。`;
+        result += ` 原始 smaps 的 AnonHugePages 显示，目标映射用了 ${kib(sample.huge_kib)} 匿名大页。同一大页可以覆盖多个按步长写入的位置。`;
       } else {
-        result += ' 已经配好物理页的地址不再缺页，展开下方“查看这一步的原文”，再点“原始映射 smaps”可以查看整段 RSS 与大页读数。';
+        result += ' 展开下方“查看这一步的原文”，再点“原始映射 smaps”可以查看整段 RSS 与大页读数。';
       }
     }
     return {title, program, kernel, result, sample};
@@ -529,6 +534,24 @@ function demandPolicyPanel(c, sample, rounds, practice) {
   </section>`;
 }
 
+function demandStepReadings(sample, previous) {
+  const rows = [
+    ['目标映射大小', sample.mapping_present ? kib(demandMeasurement(sample, 'size_kib')) : '无映射'],
+    ['目标映射 RSS', kib(demandMeasurement(sample, 'rss_kib'))]
+  ];
+  if (sample.mapping_present) rows.push(['匿名大页', kib(demandMeasurement(sample, 'huge_kib'))]);
+  if (sample.phase.startsWith('write_')) {
+    const current = demandMeasurement(sample, 'count');
+    const prior = demandMeasurement(previous, 'count');
+    const written = Number.isSafeInteger(current) && Number.isSafeInteger(prior) && current >= prior
+      ? (current - prior).toLocaleString('zh-CN') + ' 个' : '—';
+    rows.push(['本步写入位置', written]);
+  }
+  const faults = demandMeasurement(sample, 'action_minor');
+  rows.push(['本步进程次缺页', faults === null ? '—' : faults.toLocaleString('zh-CN') + ' 次']);
+  return rows;
+}
+
 function renderMemorySteps(c, cases) {
   const demand = c.suite === 'demand512';
   const controlled = demand && Boolean(c.parameters.thp_advice);
@@ -591,18 +614,16 @@ function renderMemorySteps(c, cases) {
     <section class="seq-panel" id="sequence-result"><div class="panel-title-row"><h2 id="memory-heading">${esc(step?.title || '缺少采样')}</h2>${last ? stackBadge : ''}${controlledSelector}</div>
     ${controlled ? '<details class="secondary-fold"><summary>查看这一组的单步记录</summary>' : ''}
     ${step ? stepExplanation(step.program, step.kernel, step.result) : missingReading()}
-    ${sample && sample.phase !== 'before_alloc' ? sampleReadings([
-      ['目标映射大小', demand && !sample.mapping_present ? '无映射' : kib(sample.size_kib)],
-      ['目标映射 RSS', demand && !sample.mapping_present ? '—' : kib(sample.rss_kib)],
-      ...(controlled ? [['本步次缺页', `${sample.action_minor} 次`]] : [])
-    ]) : ''}
+    ${sample && sample.phase !== 'before_alloc' ? sampleReadings(demand
+      ? demandStepReadings(sample, samples[state.phase - 1])
+      : [['目标映射大小', kib(sample.size_kib)], ['目标映射 RSS', kib(sample.rss_kib)]]) : ''}
     ${demand && !controlled && sample ? renderDemandPagemapPanel(sample, { caseRecord: c, findings: state.report?.diagnosis?.findings }) : ''}
     ${step ? `<details class="secondary-fold"><summary>查看这一步的原文</summary><div class="raw-links">${evidenceButtons(c, rawOpts, ['jsonl','smaps','pagemap','kernel'])}</div></details>` : ''}
     ${step && c.validation?.status !== 'passed' ? `<p class="integrity-warning">本次实测与预期有差异。<a href="/#${new URLSearchParams({run:state.id,topic:'evidence'})}">查看核对结果</a></p>` : ''}
     ${controlled ? '</details>' : ''}
     ${original}${demand && !controlled && last ? `<div class="practice-action lesson-note-action"><a class="btn-link" href="/lesson?${new URLSearchParams({run:state.id,case:c.id})}">用这次实测写小结 →</a><span class="practice-hint">会把本组真实数据带入思考题笔记页</span></div>` : ''}
     ${!controlled && (last || !step) ? lessonPractice(c.suite, demand ? '再跑一次，比较驻留量' : '复做不同栈上限的对照', reading, '', runHint) : ''}
-    ${step ? `<div class="seq-navigation">${stepControls(state.phase, steps.length, next)}</div>` : ''}</section>
+    ${step ? stepControls(state.phase, steps.length, next) : ''}</section>
     ${demand && (controlled || last) ? demandPolicyPanel(c, sample, rounds, practice) : ''}
     </section>`;
   if (controlled) {

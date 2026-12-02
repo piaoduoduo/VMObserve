@@ -4,6 +4,7 @@ import csv
 import io
 import json
 import hashlib
+import shutil
 import tempfile
 from pathlib import Path
 import sys
@@ -18,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "work"))
 from vmobserve.server import default_executor, experiment_args, Workbench, handler_for
 from vmobserve import SCHEMA_VERSION
-from vmobserve.common import write_json
+from vmobserve.common import read_json, write_json
 from vmobserve.replay import read_evidence, load_run
 from vmobserve.export import demand_process_evidence
 from verify_submission import verify_process_file
@@ -83,6 +84,39 @@ class ServerTests(unittest.TestCase):
             items = {record["id"]: record for record in app.catalog()}
             self.assertEqual(items["import--broken"]["status"], "unreadable")
             self.assertEqual(items["example--20261120T120355.446473Z"]["status"], "completed")
+
+    def test_external_replay_registers_only_the_selected_directory(self):
+        fixtures = ROOT / "tests/fixtures"
+        selected = fixtures / "legacy-run"
+        app = Workbench("local", roots={}, run_dirs=[selected])
+        self.assertEqual([run["id"] for run in app.catalog()], ["external--legacy-run"])
+        self.assertEqual(app.directory("external--legacy-run"), selected.resolve())
+        for identifier in ("external--..", "external--unregistered", "external--legacy-run/report.json"):
+            with self.assertRaises(ValueError):
+                app.directory(identifier)
+        with self.assertRaisesRegex(ValueError, "report.json"):
+            Workbench("local", roots={}, run_dirs=[fixtures])
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "renamed-copy"
+            folder.mkdir()
+            write_json(folder / "report.json", {**read_json(selected / "report.json"), "run_id": "original-id"})
+            rows = Workbench("local", roots={}, run_dirs=[folder]).catalog()
+            self.assertEqual([(r["id"], r["run_id"]) for r in rows],
+                             [("external--renamed-copy", "original-id")])
+
+    def test_unreadable_import_returns_an_error_for_all_three_readers(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "incomplete"
+            folder.mkdir()
+            with patch.dict(self.app.external_runs, {folder.name: folder}):
+                for data in ([], {}, {"schema_version": SCHEMA_VERSION, "cases": [None]},
+                             {"schema_version": SCHEMA_VERSION, "cases": [], "student_contract": "unfinished"}):
+                    write_json(folder / "report.json", data)
+                    for route in ("report", "evidence", "export"):
+                        with self.subTest(data=data, route=route), self.assertRaises(HTTPError) as error:
+                            urlopen(self.base + f"/api/{route}?id=external--incomplete")
+                        self.assertEqual(error.exception.code, 400)
+                        self.assertIn("report.json", json.load(error.exception)["error"])
 
     def test_demand_pair_export_includes_same_repeat_and_evidence_checksums(self):
         run_id = "20261120T120355.446473Z"
@@ -186,6 +220,27 @@ class ServerTests(unittest.TestCase):
             file.write_text('{"repeat":1,"repeat":2}', encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "duplicate JSON fields"):
                 verify_process_file(file, roots)
+
+    def test_process_evidence_rechecks_renamed_external_run_directories(self):
+        originals = [ROOT / "examples" / run for run in ("20261125T110630.221939Z", "20261125T110657.478995Z")]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            folders = [root / "team-copy-allow", root / "team-copy-disable"]
+            for original, folder in zip(originals, folders):
+                shutil.copytree(original, folder)
+            ids = [f"external--{folder.name}" for folder in folders]
+            reports = [load_run(folder) for folder in folders]
+            evidence = demand_process_evidence(ids, reports, 3, "write_quarter")
+            file = root / "process.json"
+            write_json(file, evidence)
+            self.assertEqual(verify_process_file(file, [root])["status"], "passed")
+            renamed = folders[0].rename(root / "received-under-a-different-name")
+            receipt = verify_process_file(file, [renamed, folders[1]])
+            self.assertEqual(receipt["runs"][0]["run_id"], originals[0].name)
+            evidence["cases"][0]["run_id"] = originals[1].name
+            write_json(file, evidence)
+            with self.assertRaisesRegex(ValueError, "no matching original report"):
+                verify_process_file(file, [renamed, folders[1]])
 
     def test_process_evidence_rejects_incompatible_records(self):
         paths = ["20261125T110630.221939Z", "20261125T110657.478995Z"]

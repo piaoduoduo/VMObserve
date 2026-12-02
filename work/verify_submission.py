@@ -14,6 +14,11 @@ from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import ProxyHandler, build_opener
 
+WORK = Path(__file__).resolve().parent
+# The bundled Windows Python uses an isolated ._pth and omits the script directory.
+if str(WORK) not in sys.path:
+    sys.path.insert(0, str(WORK))
+
 from vmobserve.common import digest
 from vmobserve.export import PROCESS_EVIDENCE_SCHEMA, demand_process_evidence
 from vmobserve.group3 import DEMAND_PHASES
@@ -22,7 +27,6 @@ from vmobserve.server import Workbench, handler_for
 from vmobserve.smaps import parse_mappings
 from vmobserve.student import compare_student_runs, verify_student_run
 
-WORK = Path(__file__).resolve().parent
 EXAMPLES = WORK.parent / "examples"
 RECORD_ROOTS = (EXAMPLES, WORK / "runs", WORK / "openeuler-vm" / "guest-runs")
 BASELINE = "20261118T013159.221864Z"
@@ -227,21 +231,27 @@ def unique_json_object(pairs):
     return value
 
 
-def find_original_report(run, expected, roots):
-    require(isinstance(run, str) and run not in ("", ".", "..") and "/" not in run and "\\" not in run
-            and ":" not in run, "invalid run id in comparison file")
+def valid_run_name(name):
+    return isinstance(name, str) and name not in ("", ".", "..") and not any(ch in name for ch in "/\\:")
+
+
+def find_original_report(run, expected, roots, alias):
+    require(valid_run_name(run) and valid_run_name(alias), "invalid run id or directory alias in comparison file")
     failed_integrity = None
     for root in roots:
-        candidate = safe_child(root, run)
-        path = safe_child(candidate, "report.json")
-        if not path.is_file() or digest(path) != expected:
-            continue
-        report = load_run(candidate)
-        if report["original_report_sha256"] == expected and report["run_id"] == run:
-            if report["integrity"]["status"] == "verified":
-                return report
-            failures = report["integrity"]["errors"]
-            failed_integrity = failures[0] if failures else "original archive integrity did not pass"
+        candidates = [Path(root)] if safe_child(root, "report.json").is_file() else [
+            safe_child(root, name) for name in dict.fromkeys((run, alias))
+        ]
+        for candidate in candidates:
+            path = safe_child(candidate, "report.json")
+            if not path.is_file() or digest(path) != expected:
+                continue
+            report = load_run(candidate)
+            if report["original_report_sha256"] == expected and report["run_id"] == run:
+                if report["integrity"]["status"] == "verified":
+                    return report
+                failures = report["integrity"]["errors"]
+                failed_integrity = failures[0] if failures else "original archive integrity did not pass"
     reason = failed_integrity or "no matching original report SHA-256 in the record directories"
     raise ValueError(f"{run}: {reason}")
 
@@ -258,12 +268,13 @@ def verify_process_file(path, roots):
     for row in cases:
         require(isinstance(row, dict) and isinstance(row.get("record_id"), str),
                 "comparison case is missing its record id")
-        name, sep, run = row["record_id"].partition("--")
-        require(name and sep and run == row.get("run_id"), "record id does not match its run id")
+        name, sep, alias = row["record_id"].partition("--")
+        require(name and sep and alias, "invalid record id in comparison file")
+        run = row.get("run_id")
         sha = row.get("report_sha256")
         require(isinstance(sha, str) and re.fullmatch("[0-9a-f]{64}", sha), "invalid original report SHA-256")
         ids.append(row["record_id"])
-        reports.append(find_original_report(run, sha, roots))
+        reports.append(find_original_report(run, sha, roots, alias))
     rebuilt = demand_process_evidence(ids, reports, repeat, phase)
 
     # JSON can be reformatted, but numeric zero and boolean false must stay distinct.
@@ -325,7 +336,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--process-evidence", type=Path, help="downloaded process comparison JSON to recheck offline")
     parser.add_argument("--records", type=Path, action="append", default=[],
-                        help="additional directory containing original run folders")
+                        help="additional original run directory or its parent; may be repeated")
     parser.add_argument("--student-run", type=Path, action="append", default=[],
                         help="verify one student run directory, or compare two verified runs")
     args = parser.parse_args(argv)
