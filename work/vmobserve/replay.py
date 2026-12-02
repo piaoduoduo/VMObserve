@@ -38,7 +38,8 @@ def validate_manifest(report):
         raise ValueError("report.json: cases must be a list")
     for case in report["cases"]:
         if (not isinstance(case, dict) or not isinstance(case.get("id"), str)
-                or not isinstance(case.get("suite"), str) or not isinstance(case.get("parameters", {}), dict)):
+                or ("suite" in case and not isinstance(case["suite"], str))
+                or not isinstance(case.get("parameters", {}), dict)):
             raise ValueError("report.json: invalid case metadata")
         artifacts = case.get("artifacts", {})
         if not isinstance(artifacts, dict) or not all(isinstance(path, str) for path in artifacts.values()):
