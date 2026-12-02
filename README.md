@@ -46,7 +46,7 @@ python -B work/verify_submission.py
 
 ## 学生 C 编程实战
 
-学生另存模板、编辑 `course_touch`，在 Linux 运行 `python3 -B work/run_all.py --suite course --course-code student --student-source ./student.c --repeats 1`。自动判题通过后采集真实 RSS、次缺页和原文，3.3 课程笔记页可查看结果。步骤、环境配置和跨机收据见[学生任务单](work/lessons/demand/WORKSHEET.md)。
+学生另存模板、编辑 `course_touch`，在 Linux 运行 `python3 -B work/run_all.py --suite course --course-code student --student-source ./student.c --repeats 1`。自动判题通过后采集真实 RSS、次缺页和原文，3.3 课程笔记页可查看结果。步骤、环境配置和跨机收据见[学生任务单](work/lessons/demand/WORKSHEET.md)。收到学习笔记后，使用 `python -B work/verify_submission.py --worksheet vmobserve-learning-notes.json --records "完整运行目录"` 核对报告哈希、案例和引用阶段。
 
 2026-12-02 已完成冻结版本的异机复现验收：A/B 原始采集、自动判题、页面证据引用，以及可见 Edge 原生输入切换记录、保留默认下载保护的笔记导出与真实下载均通过。版本、运行编号、归档哈希与验收边界见[异机复现最终报告](docs/CROSS_MACHINE_REPRODUCTION_20261202.md)。
 

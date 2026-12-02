@@ -22,7 +22,7 @@ from vmobserve import SCHEMA_VERSION
 from vmobserve.common import read_json, write_json
 from vmobserve.replay import read_evidence, load_run
 from vmobserve.export import demand_process_evidence
-from verify_submission import verify_process_file
+from verify_submission import verify_process_file, verify_worksheet_file
 
 
 class ServerTests(unittest.TestCase):
@@ -220,6 +220,49 @@ class ServerTests(unittest.TestCase):
             file.write_text('{"repeat":1,"repeat":2}', encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "duplicate JSON fields"):
                 verify_process_file(file, roots)
+
+    def test_worksheet_rechecks_saved_bindings_and_draft_against_a_renamed_run(self):
+        original = ROOT / "examples" / "20261126T124107.942264Z"
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            renamed = root / "received-by-teacher"
+            shutil.copytree(original, renamed)
+            report = load_run(renamed)
+            evidence = {
+                "run_id": report["run_id"], "selected_record": "external--student-copy",
+                "case_id": "demand512-1", "repeat": 1, "phase": "write_quarter",
+                "report_sha256": report["original_report_sha256"], "source_sha256": report["sources"],
+                "requested_kib": 524288, "course_code": None,
+            }
+            notes = {"schema_version": "vmobserve.worksheet/v1",
+                     "records": [{"prediction": "learning text", "evidence": evidence}],
+                     "draft_selected_evidence": {**evidence, "phase": None}}
+            file = root / "worksheet.json"
+            write_json(file, notes)
+            result = verify_worksheet_file(file, [renamed])
+            self.assertEqual(result["scope"], "evidence_binding")
+            saved, draft = result["bindings"]
+            self.assertEqual(saved["stage_readings"], {"rss_kib": 131420, "action_minor": 149, "action_major": 0})
+            self.assertEqual(draft["sample_count"], 6)
+            self.assertNotIn("stage_readings", draft)
+            self.assertNotIn("prediction", saved)
+            for field, value, message in (
+                ("case_id", "unknown-case", "case id not found"),
+                ("phase", "unknown-stage", "stage not found"),
+                ("repeat", True, "repeat mismatch"),
+                ("source_sha256", {}, "source hashes mismatch"),
+                ("report_sha256", "0" * 64, "no matching original report"),
+            ):
+                with self.subTest(field=field):
+                    notes["records"][0]["evidence"] = {**evidence, field: value}
+                    write_json(file, notes)
+                    with self.assertRaisesRegex(ValueError, message):
+                        verify_worksheet_file(file, [renamed])
+            notes["records"] = []
+            notes["draft_selected_evidence"] = None
+            write_json(file, notes)
+            with self.assertRaisesRegex(ValueError, "no evidence bindings"):
+                verify_worksheet_file(file, [renamed])
 
     def test_process_evidence_rechecks_renamed_external_run_directories(self):
         originals = [ROOT / "examples" / run for run in ("20261125T110630.221939Z", "20261125T110657.478995Z")]

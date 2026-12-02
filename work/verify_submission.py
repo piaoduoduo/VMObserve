@@ -1,4 +1,4 @@
-"""Verify bundled samples or recheck a downloaded process comparison offline."""
+"""Verify bundled samples, process comparisons, or worksheet evidence offline."""
 import argparse
 import csv
 import hashlib
@@ -297,6 +297,79 @@ def verify_process_file(path, roots):
                      for row in rebuilt["cases"]]}
 
 
+def verify_worksheet_file(path, roots):
+    notes = json.loads(path.read_text(encoding="utf-8-sig"), object_pairs_hook=unique_json_object)
+    require(isinstance(notes, dict) and notes.get("schema_version") == "vmobserve.worksheet/v1",
+            "unsupported worksheet file")
+    records = notes.get("records")
+    require(isinstance(records, list), "worksheet records must be a list")
+    reports = {}
+    verified = []
+
+    def check(evidence, label):
+        require(isinstance(evidence, dict), f"{label}: missing evidence binding")
+        run = evidence.get("run_id")
+        sha = evidence.get("report_sha256")
+        require(valid_run_name(run) and isinstance(sha, str) and re.fullmatch("[0-9a-f]{64}", sha),
+                f"{label}: invalid run id or report SHA-256")
+        record_id = evidence.get("selected_record")
+        alias = record_id.partition("--")[2] if isinstance(record_id, str) else run
+        key = (run, sha)
+        if key not in reports:
+            reports[key] = find_original_report(run, sha, roots, alias or run)
+        report = reports[key]
+        require(report.get("data_origin") == "real_execution", f"{label}: original record is not a real execution")
+
+        case_id = evidence.get("case_id")
+        matches = [case for case in report["cases"] if case.get("id") == case_id]
+        require(isinstance(case_id, str) and len(matches) == 1, f"{label}: case id not found or ambiguous")
+        case = matches[0]
+        require(case.get("suite") in ("course", "demand512") and case.get("integrity") == "verified"
+                and case["validation"]["status"] in ("passed", "deviation"),
+                f"{label}: selected case has no verified worksheet measurements")
+        params = case["parameters"]
+        condition = case["data"]["condition"]
+        metadata = {"repeat": params.get("repeat"),
+                    "requested_kib": params.get("requested_kib"),
+                    "course_code": params.get("course_code", condition.get("course_code"))}
+        if metadata["requested_kib"] is None:
+            metadata["requested_kib"] = condition["bytes"] / 1024
+        for field, expected in metadata.items():
+            if field in evidence:
+                claimed = evidence[field]
+                require(type(claimed) is not bool and claimed == expected, f"{label}: {field} mismatch")
+        if metadata["course_code"] == "student":
+            require(report.get("student_contract", {}).get("status") == "passed",
+                    f"{label}: student contract did not pass")
+        if "source_sha256" in evidence:
+            require(evidence["source_sha256"] == report["sources"], f"{label}: source hashes mismatch")
+
+        phase = evidence.get("phase")
+        samples = case["data"]["samples"]
+        require(samples, f"{label}: case has no recorded stages")
+        row = {"binding": label, "run_id": run, "report_sha256": sha, "case_id": case_id,
+               "phase": phase, "case_validation": case["validation"]["status"], "sample_count": len(samples)}
+        if phase is not None:
+            matched = [sample for sample in samples if sample.get("phase") == phase]
+            require(isinstance(phase, str) and len(matched) == 1, f"{label}: stage not found or ambiguous")
+            sample = matched[0]
+            row["stage_readings"] = {
+                "rss_kib": sample.get("rss_kib") if sample.get("mapping_present") else None,
+                "action_minor": sample.get("action_minor"),
+                "action_major": sample.get("action_major")}
+        return row
+
+    for index, note in enumerate(records, 1):
+        require(isinstance(note, dict), f"record {index}: expected an object")
+        verified.append(check(note.get("evidence"), f"record {index}"))
+    draft = notes.get("draft_selected_evidence")
+    if draft is not None:
+        verified.append(check(draft, "draft"))
+    require(verified, "worksheet has no evidence bindings to verify")
+    return {"schema_version": "vmobserve.worksheet-verification/v1", "status": "passed",
+            "scope": "evidence_binding", "bindings": verified}
+
+
 def verify_bundled():
     handler = handler_for(Workbench("local", {"example": EXAMPLES}))
     handler.log_message = lambda *_: None
@@ -334,14 +407,16 @@ def verify_bundled():
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--process-evidence", type=Path, help="downloaded process comparison JSON to recheck offline")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--process-evidence", type=Path, help="downloaded process comparison JSON to recheck offline")
+    mode.add_argument("--worksheet", type=Path, help="verify evidence bindings in exported worksheet notes")
+    mode.add_argument("--student-run", type=Path, action="append", default=[],
+                      help="verify one student run directory, or compare two verified runs")
     parser.add_argument("--records", type=Path, action="append", default=[],
                         help="additional original run directory or its parent; may be repeated")
-    parser.add_argument("--student-run", type=Path, action="append", default=[],
-                        help="verify one student run directory, or compare two verified runs")
     args = parser.parse_args(argv)
     if args.student_run:
-        if args.process_evidence or args.records or len(args.student_run) > 2:
+        if args.records or len(args.student_run) > 2:
             parser.error("--student-run accepts one or two directories by itself")
         try:
             runs = [verify_student_run(path) for path in args.student_run]
@@ -354,12 +429,14 @@ def main(argv=None):
             receipt["comparison"] = compare_student_runs(*runs)
         print(json.dumps(receipt, indent=2))
         return 0
-    if args.process_evidence is None:
+    if args.process_evidence is None and args.worksheet is None:
         if args.records:
-            parser.error("--records is only used with --process-evidence")
+            parser.error("--records requires --process-evidence or --worksheet")
         return verify_bundled()
+    roots = (*args.records, *RECORD_ROOTS)
     try:
-        result = verify_process_file(args.process_evidence, (*args.records, *RECORD_ROOTS))
+        result = (verify_worksheet_file(args.worksheet, roots) if args.worksheet is not None
+                  else verify_process_file(args.process_evidence, roots))
     except (OSError, ValueError, KeyError, TypeError, StopIteration) as exc:
         print(f"Verification failed: {exc}", file=sys.stderr)
         return 1
