@@ -21,6 +21,7 @@
 | --- | --- | --- |
 | 参赛要求与最终交付 | 赛事章程与技术方案 §3.1.2 原件保存于本机未入库目录（`outputs/2026操作系统中西部华南区域赛-章程.pdf`、`outputs/2026操作系统中西部华南区域赛-技术方案.pdf`，哈希与摘要见[赛制与提交方式](PROJ5_COMPETITION_ANALYSIS.md)及[规则核查](OS_KERNEL_RULES.md)）。主选功能挑战第 5 题「课程实践案例」。 | 本地只配置了协作 GitHub，正式交付走赛事指定 GitLab。最终版本、推送和提交回执尚待落实。 |
 | 设计、测试、同类对比 | [设计与实现](ARCHITECTURE.md)、[课程目标和任务页码](COURSE_ALIGNMENT.md)、[测试与运行证据](VERIFICATION.md)、[页面试用路径](UI_VERIFICATION.md)、[往届全国获奖作品与源码对读](NATIONAL_REFERENCE_STUDY_20261116.md)。 | 已有报告素材。交付前还要按最终版本串起设计、测试结果、功能/性能/创新分析和同类对比。QEMU 结果用于验证机制，实机性能若要写须另有测量。 |
+| 异机复现（2026-12-02） | [最终报告](CROSS_MACHINE_REPRODUCTION_20261202.md)与[随仓结果摘要](evidence/cross-machine-20261202.json)：核心实测、判题、约定页面流程和两项 Edge 补验通过，保留归档哈希与证据边界。 | 本次约定范围无待补验项。原始归档未入 Git，交付原件时按报告中的文件名与 SHA256 核对；独立学习者试用另列。 |
 | 代码、文档许可 | 队伍原创代码采用 [MulanPSL-2.0](../LICENSE)，原创文档及答辩材料采用 CC BY-SA 4.0。[项目许可证](../README.md#许可证) | 四份课程原件及改编中沿用的教学骨架待确认公开再分发授权。[来源对照](SOURCES.md#课程代码来源) |
 | AI 使用情况 | [AI 使用记录](AI_USAGE.md)已补 11 月 18–19 日的设计指令、角色、修改与验证。 | 最终报告据实际记录补可核实的工具版本、关键交互与队员各自完成的工作。 |
 | 队员贡献 | 岑栋海的[回放定位与证据搜索](https://github.com/piaoduoduo/VMObserve/commit/aef1edfd4515a49e957007e4afe18392750f0469)、丁俊文的[环境自检](https://github.com/piaoduoduo/VMObserve/commit/fe52ac87c187be6cab26e24a8815027e603c9971)均有原始提交。队长的主线集成和教学设计见[团队说明](TEAM_README.md)及 AI 记录。 | 各成员在答辩中结合自己的改动说明如何复现及解释结果。 |

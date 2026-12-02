@@ -1,0 +1,172 @@
+{
+  "schema_version": "vmobserve.cross-machine-published-summary/v1",
+  "record_kind": "reviewed_summary_not_raw_evidence",
+  "review_date": "2026-12-02",
+  "status": "passed",
+  "report": "../CROSS_MACHINE_REPRODUCTION_20261202.md",
+  "project_commit": "740b71601e454440229903535ad3760114041287",
+  "tool_version": "0.8.3",
+  "acceptance_scope": "Frozen-version student C grading and real collection, A/B comparison, and agreed page flow including visible Edge native record selection and default-protection real export/download",
+  "checks": {
+    "core_cross_machine_reproduction": "passed",
+    "application_page_flow": "passed",
+    "native_record_selection": "passed",
+    "default_download_protection_preserved": "passed",
+    "citation_binding": "passed",
+    "note_saved": "passed",
+    "real_download": "passed",
+    "downloaded_binding": "passed"
+  },
+  "closed_followups": ["UI01", "UI02"],
+  "physical_independence": "operator_confirmed",
+  "runs": {
+    "A_good": {
+      "run_id": "20261130T115740.001784Z",
+      "report_sha256": "bb59b6668e41fd44224d36ebba62f67f8be441b769a23cef7656a679eecbbca9",
+      "distribution": "openEuler 24.03 LTS",
+      "kernel": "6.6.0-28.0.0.34.oe2403.x86_64",
+      "execution_context": "qemu-tcg"
+    },
+    "B_good": {
+      "run_id": "20261130T122950.480659Z",
+      "report_sha256": "56cfb061d2106e059973d0a3bcf62ed9b36bc67ad623832ba201fda7fa8d3e30",
+      "distribution": "Debian GNU/Linux 12",
+      "kernel": "6.1.0-56-cloud-amd64",
+      "execution_context": "qemu-tcg",
+      "contract_checks_passed": 4,
+      "measurement_cases_passed": 12,
+      "sizes_kib": [1, 256, 1024, 16384],
+      "repeats": 3
+    },
+    "B_empty": {
+      "run_id": "20261130T122945.916233Z",
+      "report_sha256": "51954c96f1202f2eb8c2abd7ae0aff6183e725b39c04dc74e7bf38ae0cf2ad6d",
+      "contract_result": "failed_as_expected",
+      "failed_checks": ["first_position", "extend_prefix", "different_stride"],
+      "measurement_case_status": "not_run",
+      "planned_measurement_cases": 4
+    },
+    "B_rewrite": {
+      "run_id": "20261130T122948.512025Z",
+      "report_sha256": "f351c6ccc2cbfc864fdae06aa228ff1d84e7bfa0ebb6a5692ead6f02e4b5ab34",
+      "contract_result": "failed_as_expected",
+      "failed_checks": ["empty_stage", "extend_prefix", "different_stride"],
+      "measurement_case_status": "not_run",
+      "planned_measurement_cases": 4
+    }
+  },
+  "comparison": {
+    "same_sources": true,
+    "same_case_matrix": true,
+    "same_run": false,
+    "full_source_files_checked": 94,
+    "full_source_manifests_identical": true,
+    "same_compiler": false,
+    "recorded_environment_matches": false,
+    "environment_differences": ["kernel", "libc", "distribution", "thp_sizes"]
+  },
+  "browser_followup": {
+    "replay_host": "Windows 10 Enterprise 20H2",
+    "python_version": "3.12.14",
+    "browser": "Microsoft Edge 158.0.4370.45",
+    "visible_window": true,
+    "headless": false,
+    "interaction_channel": "CDP Input on visible Edge, permitted by the pre-agreed handoff",
+    "os_SendInput_acceptance_claimed": false,
+    "dom_fallback_disclosed": false,
+    "protection_bypass_disclosed": false,
+    "actions": 17,
+    "logged_input_events": 46,
+    "screenshots_hash_verified": 20,
+    "screenshots_visually_inspected": 13,
+    "download_events_or_GUID_provided": false,
+    "download_alternative": "completed browser download UI, new real file, matching timeline, size and SHA256",
+    "recovery_mode": "verified_offline_archive_not_git_checkout",
+    "new_linux_sampling": false
+  },
+  "data_loss_impact": {
+    "scope": "The two agreed historical-replay page followups and their final acceptance conclusion",
+    "affects_followup_validity": false,
+    "affects_final_acceptance_conclusion": false,
+    "basis": {
+      "frozen_project_files_restored_and_checked": 1489,
+      "historical_B_files_unchanged": 449,
+      "original_B_runs_preserved": 3,
+      "B_pre_post_native_checks": "passed",
+      "A_independent_checks": "passed",
+      "fresh_browser_profile_used": true,
+      "selection_save_and_download_reperformed_after_restore": true
+    },
+    "all_lost_data_or_VM_disk_restored_claimed": false,
+    "new_Linux_collection_after_restore_verified": false
+  },
+  "downloaded_notes": {
+    "filename": "vmobserve-learning-notes.json",
+    "bytes": 22557,
+    "sha256": "e97751b0e143bef562df91374b63f6d4182d11ed0d4616abcc24289624bf77c4",
+    "marker": "VMOBSERVE_UI_CHECK_20261202T062148Z",
+    "run_id": "20261130T122950.480659Z",
+    "case_id": "course-16384KiB-1-student",
+    "phase": "write_all",
+    "answer_origin": "ui_verification",
+    "assessment": "not_graded",
+    "bindings_verified": 2,
+    "source_files_per_binding": 94
+  },
+  "archives": [
+    {
+      "filename": "VMObserve_B_RETURN.zip",
+      "bytes": 1696561,
+      "sha256": "af00cd7a26f90e462d327060ff36185345df25611e7bcfc8b48efa0406169249"
+    },
+    {
+      "filename": "VMObserve_B_UI_RETURN_20261130.zip",
+      "bytes": 3877452,
+      "sha256": "a45834302675a61416a10e6edb4315632bdf44a8505dbf7c0a763c9589552c53"
+    },
+    {
+      "filename": "B_VISIBLE_EDGE_RECOVERY_20261202.zip",
+      "bytes": 7297766,
+      "sha256": "3c8ad3d3627f8798b73bdc03544fbf0f1e49ca8c8ec7d2d7f6bd277e1059f85f"
+    },
+    {
+      "filename": "VMObserve_B_NATIVE_EDGE_RETURN_20261202.zip",
+      "bytes": 9392785,
+      "sha256": "e05602f39764ee40f80c037d27855907ccff2ad7c252d03bfd4e8f0792814164",
+      "files_including_manifest": 516,
+      "manifest_files_verified": 515,
+      "crc": "passed",
+      "previous_B_files_unchanged": 449,
+      "native_subtree_files": 65,
+      "added_files_including_report": 66
+    }
+  ],
+  "A_review_provenance": {
+    "raw_evidence_in_git": false,
+    "final_result_relative_to_external_review_archive": "receipts/A_FINAL_RESULT.json",
+    "final_result_sha256": "e17db879e72073544a7f9e3f0fbe3c42efe52a59c872cb63758a0271d61b564b",
+    "seal_filename": "A_NATIVE_EDGE_REVIEW_FILES_SHA256.json",
+    "seal_sha256": "c10db983b6e405460668780755ef9984d2dafbc366b27f37abb4978f12aab611",
+    "sealed_files": 542,
+    "trusted_validation_commands_passed": 3,
+    "frozen_project_files_verified_before_documentation_changes": 1489
+  },
+  "mandatory_evidence_missing": [],
+  "optional_missing_files_not_used_as_pass_evidence": [
+    "checks/21_downloads_internals.json",
+    "checks/22_edge_settings_security.json",
+    "screenshots/22_edge_downloads_internals.png",
+    "screenshots/22_edge_settings_security.png",
+    "screenshots/24_edge_settings_security.png"
+  ],
+  "partially_occluded_screenshots": ["08_grading_empty.png", "09_grading_rewrite.png"],
+  "remaining_evidence_boundaries": [
+    "Physical independence is operator-confirmed, without hardware attestation",
+    "Negative selection relies on focused-control before/after states, timestamped native keys and raw-matching grading text; two screenshots are partially occluded",
+    "Preferences is an excerpt; individual SmartScreen switches and malicious-file blocking were not comprehensively audited",
+    "OS SendInput and reasons for its failure or absent CDP download events were not independently verified",
+    "B stale intermediate count 63 is superseded by actual 65 native files plus one report",
+    "Agent notes are UI verification, not an independent student trial or learning-effect evidence"
+  ],
+  "independent_learner_trial": false
+}

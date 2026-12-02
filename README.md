@@ -40,6 +40,8 @@ python -B work/verify_submission.py
 
 学生另存模板、编辑 `course_touch`，在 Linux 运行 `python3 -B work/run_all.py --suite course --course-code student --student-source ./student.c --repeats 1`。自动判题通过后采集真实 RSS、次缺页和原文，3.3 课程笔记页可查看结果。步骤、环境配置和跨机收据见[学生任务单](work/lessons/demand/WORKSHEET.md)。
 
+2026-12-02 已完成冻结版本的异机复现验收：A/B 原始采集、自动判题、页面证据引用，以及可见 Edge 原生输入切换记录、保留默认下载保护的笔记导出与真实下载均通过。版本、运行编号、归档哈希与验收边界见[异机复现最终报告](docs/CROSS_MACHINE_REPRODUCTION_20261202.md)。
+
 ## 运行自己的实验
 
 Linux 采集需要 GCC；连续分配实验还需要 strace。用 `python3 -B work/run_all.py --suite sequence --check-tools` 可核对当前 Linux 会话的依赖（只报告工具路径和采集环境，不编译、不生成实验记录）。在项目根目录运行：
