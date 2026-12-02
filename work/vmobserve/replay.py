@@ -19,9 +19,36 @@ def safe_child(root, relative):
     return path
 
 
+def validate_manifest(report):
+    """Check the containers used by the catalog, replay and raw evidence viewer."""
+    if not isinstance(report, dict):
+        raise ValueError("report.json must contain a JSON object")
+    for field in ("sources", "artifacts", "environment"):
+        if field in report and not isinstance(report[field], dict):
+            raise ValueError(f"report.json: {field} must be an object")
+    if "schema_version" not in report:
+        if type(report.get("completed")) is not bool:
+            raise ValueError("report.json: unrecognized legacy report")
+        return report
+    if report["schema_version"] != SCHEMA_VERSION:
+        raise ValueError("unsupported result schema")
+    if report.get("student_contract") is not None and not isinstance(report["student_contract"], dict):
+        raise ValueError("report.json: student_contract must be an object")
+    if not isinstance(report.get("cases"), list):
+        raise ValueError("report.json: cases must be a list")
+    for case in report["cases"]:
+        if (not isinstance(case, dict) or not isinstance(case.get("id"), str)
+                or not isinstance(case.get("suite"), str) or not isinstance(case.get("parameters", {}), dict)):
+            raise ValueError("report.json: invalid case metadata")
+        artifacts = case.get("artifacts", {})
+        if not isinstance(artifacts, dict) or not all(isinstance(path, str) for path in artifacts.values()):
+            raise ValueError("report.json: invalid case artifacts")
+    return report
+
+
 def read_hashed_report(directory):
     payload = safe_child(directory, "report.json").read_bytes()
-    return json.loads(payload.decode("utf-8")), hashlib.sha256(payload).hexdigest()
+    return validate_manifest(json.loads(payload.decode("utf-8"))), hashlib.sha256(payload).hexdigest()
 
 
 def legacy_report(root, old):
@@ -61,10 +88,8 @@ def recorded_environment(root, report):
 def read_evidence(directory, case_id, kind, limit=2 * 1024 * 1024):
     """Read and verify only the requested raw artifact, without replaying cases."""
     root = Path(directory).resolve()
-    report = read_json(safe_child(root, "report.json"))
+    report = validate_manifest(read_json(safe_child(root, "report.json")))
     legacy = "schema_version" not in report
-    if not legacy and report["schema_version"] != SCHEMA_VERSION:
-        raise ValueError("unsupported result schema")
     metadata = legacy_report(root, report) if legacy else report
     case = next(case for case in metadata["cases"] if case["id"] == case_id)
     if kind not in ("jsonl", "smaps", "syscalls", "file", "file_stderr", "ldd", "ldd_stderr", "readelf", "readelf_stderr", "kernel", "stderr"):
@@ -101,8 +126,6 @@ def load_run(directory):
     root = Path(directory).resolve()
     original, report_hash = read_hashed_report(root)
     legacy = "schema_version" not in original
-    if not legacy and original["schema_version"] != SCHEMA_VERSION:
-        raise ValueError("unsupported result schema")
     report = legacy_report(root, original) if legacy else copy.deepcopy(original)
     report.update(view_mode="historical_replay", replayed_at=timestamp(), original_report_sha256=report_hash)
     source_errors = []

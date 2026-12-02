@@ -73,6 +73,25 @@ test('worksheet preserves phase, isolates attempts and offers explicit legacy re
     assert.equal(element('#prediction').value, '16 MiB 的预测');
     assert.equal(element('#lesson-phase').value, 'write_half');
     assert.match(element('#worksheet-evidence').href, /step=3/);
+
+    cases[0].parameters.course_code = 'student';
+    for (const [grade, validation, integrity] of [
+      [undefined, 'passed', 'verified'], [{status: 'failed'}, 'passed', 'verified'],
+      [{status: 'passed'}, 'deviation', 'verified'], [{status: 'passed'}, 'passed', 'failed']
+    ]) {
+      report.student_contract = grade;
+      cases[0].validation.status = validation;
+      report.integrity.status = integrity;
+      await open(16384, 'write_quarter');
+      assert.match(element('#error').textContent, /尚未通过/);
+      element('#save-record').listeners.click();
+      assert.equal(JSON.parse(store.get(key)).records.length, 1);
+    }
+    report.integrity.status = 'verified';
+    await open(16384, 'write_quarter');
+    assert.match(element('#worksheet-evidence').href, /step=2/);
+    element('#save-record').listeners.click();
+    assert.equal(JSON.parse(store.get(key)).records.at(-1).evidence.course_code, 'student');
   } finally {
     for (const [name, value] of Object.entries(globals)) {
       if (value === undefined) delete globalThis[name];

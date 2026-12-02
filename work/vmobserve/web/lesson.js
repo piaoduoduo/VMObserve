@@ -90,10 +90,14 @@ async function loadObservation() {
   report = await api('/api/report?id=' + encodeURIComponent(identifier));
   $('#worksheet-evidence').href = '/#' + new URLSearchParams({run: identifier, topic:'evidence'});
   const c = query.has('case') ? report.cases.find(item => item.id === query.get('case')) : report.cases.find(item => item.suite === 'demand512');
-  const rejectedStudent = c?.parameters?.course_code === 'student' && report.student_contract
-    && report.student_contract.status !== 'passed';
+  if ((c?.parameters?.course_code === 'student' || c?.data?.condition?.course_code === 'student')
+    && (report.student_contract?.status !== 'passed' || report.integrity?.status !== 'verified'
+      || c.validation?.status !== 'passed')) {
+    $('#error').textContent = '这份学生记录尚未通过判题、阶段数据或原文核验。请到原始证据查看原因。';
+    return;
+  }
   if (!c?.data?.samples?.length || !['demand512','course'].includes(c.suite)
-    || c.validation?.status === 'failed' || rejectedStudent) {
+    || c.validation?.status === 'failed') {
     $('#error').textContent = '这份记录缺少可引用的按需调页数据。请到原始证据查看原因。';
     return;
   }

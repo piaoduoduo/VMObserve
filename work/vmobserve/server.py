@@ -14,7 +14,7 @@ from urllib.parse import parse_qs, urlparse
 from .common import configured_wsl_distro, execute, read_json, run_id, timestamp, write_json
 from .cow import COW_CHOICES
 from .export import csv_text, demand_pair_csv, demand_process_evidence, html_text
-from .replay import load_run, read_evidence, recorded_environment, safe_child
+from .replay import load_run, read_evidence, recorded_environment, safe_child, validate_manifest
 from .runner import WORK
 from .systems import LABS
 
@@ -104,7 +104,7 @@ class Workbench:
                     manifest = safe_child(directory, "report.json")
                     if not manifest.is_file():
                         continue
-                    data = read_json(manifest)
+                    data = validate_manifest(read_json(manifest))
                     env, issue = recorded_environment(directory, data)
                     run_id = data.get("run_id")
                     items.append({"id": f"{group}--{entry.name}",

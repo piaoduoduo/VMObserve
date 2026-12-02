@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "work"))
 from vmobserve.server import default_executor, experiment_args, Workbench, handler_for
 from vmobserve import SCHEMA_VERSION
-from vmobserve.common import write_json
+from vmobserve.common import read_json, write_json
 from vmobserve.replay import read_evidence, load_run
 from vmobserve.export import demand_process_evidence
 from verify_submission import verify_process_file
@@ -99,10 +99,24 @@ class ServerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp) / "renamed-copy"
             folder.mkdir()
-            write_json(folder / "report.json", {"run_id": "original-id", "cases": []})
+            write_json(folder / "report.json", {**read_json(selected / "report.json"), "run_id": "original-id"})
             rows = Workbench("local", roots={}, run_dirs=[folder]).catalog()
             self.assertEqual([(r["id"], r["run_id"]) for r in rows],
                              [("external--renamed-copy", "original-id")])
+
+    def test_unreadable_import_returns_an_error_for_all_three_readers(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "incomplete"
+            folder.mkdir()
+            with patch.dict(self.app.external_runs, {folder.name: folder}):
+                for data in ([], {}, {"schema_version": SCHEMA_VERSION, "cases": [None]},
+                             {"schema_version": SCHEMA_VERSION, "cases": [], "student_contract": "unfinished"}):
+                    write_json(folder / "report.json", data)
+                    for route in ("report", "evidence", "export"):
+                        with self.subTest(data=data, route=route), self.assertRaises(HTTPError) as error:
+                            urlopen(self.base + f"/api/{route}?id=external--incomplete")
+                        self.assertEqual(error.exception.code, 400)
+                        self.assertIn("report.json", json.load(error.exception)["error"])
 
     def test_demand_pair_export_includes_same_repeat_and_evidence_checksums(self):
         run_id = "20261120T120355.446473Z"

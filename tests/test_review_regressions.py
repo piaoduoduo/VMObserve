@@ -4,6 +4,7 @@ import csv
 import io
 from pathlib import Path
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -42,6 +43,15 @@ def v1_copy(root):
 
 
 class ReviewRegressions(unittest.TestCase):
+    def test_public_commands_start_with_an_isolated_interpreter(self):
+        with tempfile.TemporaryDirectory() as outside_project:
+            for script in ("launch.py", "doctor.py", "run_all.py", "verify_submission.py"):
+                with self.subTest(script=script):
+                    command = [sys.executable, "-I", "-B", str(ROOT / "work" / script), "--help"]
+                    result = subprocess.run(command, cwd=outside_project, capture_output=True)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertIn(b"--help", result.stdout)
+
     def test_home_example_is_replayable_without_private_run_directories(self):
         app = Workbench("local", {"example": ROOT / "examples"})
         item, = [r for r in app.catalog() if r["suites"] == ["sequence"]]
