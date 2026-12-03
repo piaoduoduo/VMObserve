@@ -2,13 +2,15 @@
 import copy
 import json
 from pathlib import Path
+import os
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "work"))
 from vmobserve.thp_policy import parse_policy, policy_comparisons
-from vmobserve.runner import parser, plan_cases
+from vmobserve.runner import environment as capture_environment, parser, plan_cases
 from vmobserve.server import experiment_args, Workbench
 from vmobserve.diagnosis import diagnose
 import test_allocator
@@ -135,6 +137,15 @@ class ControlsTests(unittest.TestCase):
             empty.mkdir()
             with self.assertRaisesRegex(ValueError, "report.json not found"):
                 verify_student_run(empty)
+
+    def test_runner_detects_wsl2_execution_context_by_default(self):
+        env_without_override = {k: v for k, v in os.environ.items() if k != "VMOBSERVE_CONTEXT"}
+        with patch.dict(os.environ, env_without_override, clear=True), \
+                patch("vmobserve.runner.platform.system", return_value="Linux"):
+            with patch("vmobserve.runner.platform.release", return_value="6.6.87.2-microsoft-standard-WSL2"):
+                self.assertEqual(capture_environment()["execution_context"], "wsl2")
+            with patch("vmobserve.runner.platform.release", return_value="6.6.0-28.0.0.34.oe2403.x86_64"):
+                self.assertEqual(capture_environment()["execution_context"], "linux-local")
 
     def test_public_plans_and_commands(self):
         for mode, count in (("demand512", 1), ("stack", 3), ("lesson-cow", 1), ("lesson-thp", 2), ("policy", 2)):

@@ -1,0 +1,337 @@
+import { directory, viewCases } from './curriculum.js';
+import { labels, loadOriginalPs, kib, table } from './ui.js';
+
+const $ = s => document.querySelector(s);
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+directory('lesson');
+const verification = new URLSearchParams(location.search).get('verification') === '1';
+const key = 'vmobserve-demand-worksheet-v1' + (verification ? '-ui-test' : '');
+const answerOrigin = verification ? 'ui_verification' : 'learner_notes';
+if (verification) document.querySelector('h1').textContent += '（界面检查模式）';
+
+const fields = {prediction: '#prediction', explanation: '#explanation', result_notes: '#result-notes',
+  own_trial: '#own-trial', extension: '#extension'};
+const notes = {records: [], drafts: {}};
+let report, identifier, selectedCase;
+let draftId = 'unbound';
+
+async function api(path, options) {
+  const r = await fetch(path, options);
+  const data = await r.json();
+  if (!r.ok) throw Error(data.error || r.statusText);
+  return data;
+}
+
+function formValues() {
+  return Object.fromEntries(Object.entries(fields).map(([name, selector]) => [name, $(selector).value]));
+}
+
+function hasText(draft) {
+  return Object.keys(fields).some(name => typeof draft?.[name] === 'string' && draft[name].trim());
+}
+
+function updateRecovery() {
+  $('#restore-unbound').hidden = draftId === 'unbound' || !hasText(notes.drafts.unbound) || hasText(formValues());
+}
+
+function showDraft(draft) {
+  for (const [name, selector] of Object.entries(fields)) {
+    $(selector).value = typeof draft?.[name] === 'string' ? draft[name] : '';
+  }
+  updateRecovery();
+}
+
+function persist(record) {
+  try {
+    const saved = JSON.parse(localStorage.getItem(key));
+    if (saved?.drafts) notes.drafts = {...notes.drafts, ...saved.drafts};
+    if (Array.isArray(saved?.records) && saved.records.length >= notes.records.length) notes.records = saved.records;
+  } catch {
+    // The current form and the in-memory drafts remain available for export.
+  }
+  notes.drafts[draftId] = {...formValues(), phase: $('#lesson-phase')?.value || '', updated_at: new Date().toISOString()};
+  if (record) notes.records.push(record);
+  updateRecovery();
+  try {
+    localStorage.setItem(key, JSON.stringify(notes));
+    $('#save-status').textContent = '草稿已自动保存在本机浏览器里。';
+  } catch (e) {
+    $('#save-status').textContent = '当前浏览器限制本地保存，写完记得点下方“导出笔记”。';
+  }
+}
+
+function binding() {
+  const c = selectedCase;
+  if (!c) return null;
+  return {
+    selected_record: identifier,
+    run_id: report.run_id,
+    case_id: c.id,
+    requested_kib: c.parameters.requested_kib ?? c.data.condition.bytes / 1024,
+    repeat: c.parameters.repeat,
+    course_code: c.parameters.course_code ?? c.data?.condition?.course_code ?? null,
+    phase: $('#lesson-phase')?.value || null,
+    report_sha256: report.original_report_sha256,
+    source_sha256: report.sources,
+    integrity: report.integrity.status,
+    data_origin: report.data_origin,
+    view_mode: report.view_mode
+  };
+}
+
+async function loadObservation() {
+  const query = new URLSearchParams(location.search);
+  identifier = query.get('run');
+  if (!identifier) {
+    const runs = await api('/api/runs');
+    identifier = runs.find(r => r.data_origin === 'real_execution' && !r.environment_issue && r.status === 'completed' && r.suites?.includes('demand512'))?.id;
+  }
+  if (!identifier) { $('#error').textContent = '还没有这项实测，先到 3.3 完成一次分批写入。'; return; }
+  report = await api('/api/report?id=' + encodeURIComponent(identifier));
+  $('#worksheet-evidence').href = '/#' + new URLSearchParams({run: identifier, topic:'evidence'});
+  const c = query.has('case') ? report.cases.find(item => item.id === query.get('case')) : report.cases.find(item => item.suite === 'demand512');
+  if ((c?.parameters?.course_code === 'student' || c?.data?.condition?.course_code === 'student')
+    && (report.student_contract?.status !== 'passed' || report.integrity?.status !== 'verified'
+      || c.validation?.status !== 'passed')) {
+    $('#error').textContent = '这份学生记录尚未通过判题、阶段数据或原文核验。请到原始证据查看原因。';
+    return;
+  }
+  if (!c?.data?.samples?.length || !['demand512','course'].includes(c.suite)
+    || c.validation?.status === 'failed') {
+    $('#error').textContent = '这份记录缺少可引用的按需调页数据。请到原始证据查看原因。';
+    return;
+  }
+  selectedCase = c;
+  draftId = 'evidence:' + JSON.stringify([report.original_report_sha256, c.id]);
+  showDraft(notes.drafts[draftId]);
+  $('#provenance').textContent = (report.data_origin === 'real_execution' ? '实测回放' : '保存的记录') + ' · ' + (report.environment?.distribution?.PRETTY_NAME || report.environment?.system || '系统未记录');
+  showCase(c);
+  bindObservationEvidence(c, query.get('phase'));
+}
+
+for (const selector of Object.values(fields)) $(selector).addEventListener('input', () => persist());
+$('#restore-unbound').addEventListener('click', () => {
+  showDraft(notes.drafts.unbound);
+  persist();
+});
+
+$('#save-record').addEventListener('click', () => {
+  const evidence = binding();
+  if (!evidence) {
+    persist();
+    $('#record-status').textContent = '这页还没有可引用的实测。草稿已保留，可以先导出笔记。';
+    return;
+  }
+  persist({
+    saved_at: new Date().toISOString(),
+    ...formValues(),
+    evidence,
+    assessment: 'not_graded',
+    answer_origin: answerOrigin
+  });
+  $('#record-status').textContent = `已保存第 ${notes.records.length} 条学习记录，并绑定了当前选中的实验证据。`;
+});
+
+$('#export-notes').addEventListener('click', () => {
+  persist();
+  const blob = new Blob([JSON.stringify({
+    schema_version: 'vmobserve.worksheet/v1',
+    answer_origin: answerOrigin,
+    assessment: 'not_graded',
+    exported_at: new Date().toISOString(),
+    ...formValues(),
+    updated_at: notes.drafts[draftId].updated_at,
+    records: notes.records,
+    draft_selected_evidence: binding()
+  }, null, 2)], { type: 'application/json' });
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(blob);
+  link.download = 'vmobserve-learning-notes.json';
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+});
+
+try {
+  const saved = localStorage.getItem(key);
+  if (saved) {
+    const parsed = JSON.parse(saved);
+    if (Array.isArray(parsed.records)) notes.records = parsed.records;
+    if (parsed.drafts && typeof parsed.drafts === 'object' && !Array.isArray(parsed.drafts)) notes.drafts = parsed.drafts;
+    else if (hasText(parsed)) notes.drafts.unbound = parsed;
+  }
+} catch (e) {
+  $('#save-status').textContent = '读取之前的草稿时遇到格式问题，未清除原有内容。';
+}
+
+showDraft(notes.drafts.unbound);
+
+function studentResult(report, identifier) {
+  const grade = report.student_contract;
+  if (!grade || report.integrity?.status !== 'verified') return '<p>判题证据不完整，无法核对。</p>';
+  const checks = {empty_stage: '空阶段不写入', first_position: '首次写入', extend_prefix: '保留已写前缀',
+    different_stride: '适配不同步长'};
+  const headers = ['检查', '结果', '返回值 / 目标', '写入检查'];
+  const firstFailure = grade.checks.find(row => row.status === 'failed');
+  const mismatchNote = row => {
+    if (row.actual_byte === 165 && row.expected_byte === 7) {
+      return '。这里还保留着判题缓冲区的初始值（165 / 0xA5），说明该位置尚未写入 7。';
+    }
+    if (row.expected_byte === 54) {
+      return '。54（0x36）是判题器为前阶段已写前缀留下的保护标记，说明循环重写了已有前缀（应从 written 开始，不要从 0 开始）。';
+    }
+    if (row.expected_byte === 165 && row.actual_byte !== 165) {
+      return '。165（0xA5）是未写入区域的保护填充值，说明发生了越界写入或步长错误。';
+    }
+    return '';
+  };
+  const rows = grade.checks.map(row => [
+    checks[row.check] || row.check, row.status === 'passed' ? '通过' : '未通过', `${row.returned} / ${row.limit}`,
+    row.memory_ok ? '通过' : `相对块首偏移 ${row.offset}，读到 ${row.actual_byte}，应为 ${row.expected_byte}${mismatchNote(row)}`
+  ]);
+  const cases = report.cases.filter(item => item.suite === 'course')
+    .sort((a,b) => b.parameters.requested_kib - a.parameters.requested_kib || a.parameters.repeat - b.parameters.repeat);
+  const status = {passed:'通过', compile_failed:'编译失败', failed:'未通过', timeout:'超时', cancelled:'已取消', unverified:'证据未通过核验'};
+  const measurements = grade.status === 'passed' ? table(['申请量', '阶段校验', '写完 RSS', '写完当步次缺页'], cases.map(item => {
+    const final = item.data?.samples.find(sample => sample.phase === 'write_all');
+    const validation = {passed: '通过', failed: '未通过', deviation: '有偏差', insufficient_evidence: '证据不足'};
+    const verdict = item.status === 'completed' ? validation[item.validation?.status] : labels[item.status];
+    return [kib(item.parameters.requested_kib), verdict ?? '待核对',
+      final?.mapping_present ? kib(final.rss_kib) : null, final?.action_minor];
+  })) : '';
+  const first = grade.status === 'passed'
+    ? cases.findIndex(item => item.validation?.status === 'passed' && item.data?.samples?.length) : -1;
+  const worksheet = first >= 0 ? new URLSearchParams({run: identifier, case: cases[first].id}) : null;
+  if (worksheet && verification) worksheet.set('verification', '1');
+  const targets = worksheet ? `<p><a href="/lesson?${esc(worksheet)}#case-observation">引用这次实测完成作答</a></p>` : '';
+  return `<p><strong>写入契约 · ${status[grade.status] || '待核对'}</strong> · ${esc(report.run_id)}</p>
+    ${firstFailure ? `<p>先核对未通过的第一项：${esc(checks[firstFailure.check] || firstFailure.check)}。修改 <code>student.c</code> 后重新判题。</p>` : ''}
+    ${rows.length ? table(headers, rows) : ''}
+    ${grade.diagnostics ? `<details><summary>查看编译或执行诊断</summary><pre>${esc(grade.diagnostics)}</pre></details>` : ''}
+    ${measurements}${targets}`;
+}
+
+async function loadStudentLab() {
+  const picker = $('#student-run');
+  const status = $('#student-status');
+  const result = $('#student-result');
+  try {
+    const records = (await api('/api/runs')).filter(run => run.student_contract)
+      .sort((a,b) => b.run_id.localeCompare(a.run_id));
+    if (!records.length) {
+      picker.innerHTML = '<option>暂无判题记录</option>';
+      status.textContent = '终端完成第一次判题后刷新。使用默认输出目录可直接在此查看。';
+      return;
+    }
+    picker.innerHTML = records.map(run => `<option value="${esc(run.id)}">${esc(run.run_id)} · ${esc(run.distribution)} · ${esc(labels[run.status] || '待核对')}</option>`).join('');
+    picker.disabled = false;
+    const citedId = new URLSearchParams(location.search).get('run');
+    if (records.some(run => run.id === citedId)) picker.value = citedId;
+    let revision = 0;
+    const show = async () => {
+      const id = picker.value, request = ++revision;
+      status.textContent = '正在核对判题记录…';
+      result.replaceChildren();
+      try {
+        const report = await api('/api/report?id=' + encodeURIComponent(id));
+        if (request !== revision) return;
+        result.innerHTML = studentResult(report, id);
+        status.textContent = '';
+      } catch (error) {
+        if (request === revision) status.textContent = error.message;
+      }
+    };
+    picker.addEventListener('change', show);
+    await show();
+  } catch (error) {
+    status.textContent = error.message;
+  }
+}
+
+try {
+  if (location.hash === '#original-demand') $('#original-demand').open = true;
+  await Promise.all([loadOriginalPs($('#original-ps')), loadObservation(), loadStudentLab()]);
+} catch (e) {
+  if ($('#error')) $('#error').textContent = e.message;
+}
+
+function bindObservationEvidence(c, requestedPhase) {
+  const phases = c.data.samples.map(sample => sample.phase);
+  const picker = $('#lesson-phase');
+  const link = $('#worksheet-evidence');
+  const details = $('#worksheet-jsonl');
+  const raw = $('#worksheet-jsonl-lines');
+  const topic = c.suite === 'course' ? 'course' : 'group3';
+  const cases = viewCases(report.cases, topic, item => item.suite);
+  if (topic === 'course') {
+    cases.sort((a,b) => b.parameters.requested_kib - a.parameters.requested_kib || a.parameters.repeat - b.parameters.repeat);
+  }
+  const caseIndex = cases.indexOf(c);
+  const restoredPhase = requestedPhase ?? notes.drafts[draftId]?.phase;
+  if (phases.includes(restoredPhase)) picker.value = restoredPhase;
+  details.hidden = !c.artifacts?.jsonl;
+  const query = new URLSearchParams({id: identifier, case: c.id, kind: 'jsonl'});
+  let samples;
+  let request;
+
+  async function readSamples() {
+    const response = await fetch('/api/evidence?' + query);
+    if (!response.ok) throw Error('采样原文暂时无法核对。');
+    return (await response.text()).split(/\r?\n/).flatMap((text, index) => {
+      if (!text.trim()) return [];
+      try {
+        const row = JSON.parse(text);
+        return row?.kind === 'sample' ? [{text, phase: row.phase, line: index + 1}] : [];
+      } catch {
+        return [];
+      }
+    });
+  }
+
+  async function sync() {
+    const position = new URLSearchParams({run: identifier, topic, case: caseIndex});
+    const selected = phases.indexOf(picker.value);
+    position.set('step', Math.max(0, selected));
+    link.href = '/#' + position;
+    link.textContent = selected >= 0 ? '打开这一步的回放与 smaps' : '打开本组回放与 smaps';
+    document.querySelectorAll('#case-observation tbody tr').forEach((row, index) => {
+      row.classList.toggle('row-active', index === selected);
+    });
+    if (details.hidden || !details.open) return;
+    if (!samples) {
+      raw.textContent = '正在读取采样原文…';
+      try {
+        request ??= readSamples();
+        samples = await request;
+      } catch (error) {
+        request = null;
+        raw.textContent = error.message;
+        return;
+      }
+    }
+    const phase = picker.value;
+    const rows = samples.filter(row => !phase || row.phase === phase);
+    raw.textContent = rows.length ? rows.map(row => `L${row.line}  ${row.text}`).join('\n') : '该阶段缺少采样原文。';
+  }
+
+  picker.addEventListener('change', () => {
+    const page = new URL(location.href);
+    page.searchParams.set('run', identifier);
+    page.searchParams.set('case', c.id);
+    if (picker.value) page.searchParams.set('phase', picker.value);
+    else page.searchParams.delete('phase');
+    window.history.replaceState(null, '', page);
+    persist();
+    return sync();
+  });
+  details.addEventListener('toggle', sync);
+  sync();
+}
+
+function showCase(c) {
+  const size = c.parameters.requested_kib ?? c.data.condition.bytes / 1024;
+  const names = ['申请前', '申请后', '写到 ¼', '写到 ½', '写完', '释放后'];
+  $('#case-observation').innerHTML = `<h3>${kib(size)} 分批写入</h3>
+    <label>回答引用哪一步 <select id="lesson-phase"><option value="">对照整组六步</option>${c.data.samples.map((s,i) => `<option value="${esc(s.phase)}">${names[i]}</option>`).join('')}</select></label>
+    <div class="table-wrap"><table><thead><tr><th>阶段</th><th>累计写入位置</th><th>目标映射 RSS</th><th>本步次缺页</th></tr></thead>
+    <tbody>${c.data.samples.map((s,i) => `<tr><td>${names[i]}</td><td>${s.phase === 'freed' ? '—' : esc(s.written_positions ?? s.count)}</td><td>${s.mapping_present ? kib(s.rss_kib) : '无目标映射'}</td><td>${s.action_minor}</td></tr>`).join('')}</tbody></table></div>`;
+}

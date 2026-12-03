@@ -15,6 +15,13 @@
 
 在另一份实测中，父进程先写满 16 MiB 后 fork。抽查的 8 页起初逐页共享。子进程每 4 页写 1 页后，页号 0、4 的父子 PFN 分开，其余 6 页仍共享。首页列出改写后的 8 对 PFN，点击可逐步回看。[COW 父子采样原文](../examples/20261126T123621.058829Z/cases/baseline-16MiB-1/stdout.jsonl)
 
+## 透明大页（THP）逐页页表实测
+
+2026-12-03 在 WSL2（Ubuntu 24.04.4 LTS，内核 `6.6.87.2-microsoft-standard-WSL2`，`CAP_SYS_ADMIN`，全局 THP `always [madvise] never`）补采了含 `/proc/pid/pagemap` 的 32 MiB 透明大页双模式对照 [20261203T120213.644315Z](../examples/20261203T120213.644315Z/report.json)（报告 SHA-256 为 `d085266e78735cad82cfc394ab7710e9a66c12d8fedb8b4f0a7d16592c3222c6`）。原有 openEuler 样例 `20261119T162831.720565Z` 保持不变。
+
+- **稀疏写（32 MiB 内按 2 MiB 步长只写 16 字节）**：关闭大页组 RSS 64 KiB（`AnonHugePages=0`），6 个跨 2 MiB 边界抽样页中仅实际写入的 `#0`、`#512` 为 `Present=1`；请求大页组 RSS 32 MiB（`AnonHugePages=32 MiB`），4 个未写入邻页（`#1`、`#256`、`#511`、`#513`）均随之变为 `Present=1`，且两个 2 MiB 区间的 PFN 严格按 2 MiB 边界连续对齐（`0x127a00..0x127bff` 与 `0x12ec00..0x12ec01`）。[稀疏写请求大页原文](../examples/20261203T120213.644315Z/cases/thp-sparse-on-1/stdout.jsonl)
+- **逐基础页写（32 MiB 全写 8192 页）**：两组 RSS 均为 32 MiB；关闭大页组记录 8192 次次缺页且抽样 PFN 离散，请求大页组记录 16 次次缺页且 `AnonHugePages=32 MiB`、PFN 按 2 MiB 连续对齐。
+
 ## 进程级禁用反例
 
 同一台 WSL2 机器、同一份探针和同一全局设置 `always [madvise] never` 下，分别记录解除进程禁用和进程级完全禁用，各三轮。探针用 `PR_GET_THP_DISABLE` 读回设置，512 MiB 映射、写入步长和 `MADV_HUGEPAGE` 调用保持一致。两份记录的探针 C 文件与采样头文件哈希相同。设置仅作用于探针进程。 [Linux 内核 THP 文档](https://docs.kernel.org/admin-guide/mm/transhuge.html#process-thp-controls)

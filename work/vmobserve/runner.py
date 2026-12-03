@@ -52,7 +52,11 @@ def environment():
             "pmd_size": read_optional(thp / "hpage_pmd_size"),
             "thp_sizes": {p.parent.name: read_optional(p) for p in thp.glob("hugepages-*/enabled")},
             "meminfo": read_optional("/proc/meminfo"), "captured_at": timestamp(),
-            "execution_context": os.environ.get("VMOBSERVE_CONTEXT", "linux-local" if platform.system() == "Linux" else "unsupported-host")}
+            "execution_context": os.environ.get(
+                "VMOBSERVE_CONTEXT",
+                "wsl2" if platform.system() == "Linux" and "microsoft" in platform.release().lower()
+                else "linux-local" if platform.system() == "Linux" else "unsupported-host"
+            )}
 
 
 def source_files():

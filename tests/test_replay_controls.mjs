@@ -186,6 +186,16 @@ test('COW, THP and 3.2 prompts and takeaways stay grounded in measured evidence 
     renderSequence();
     assert.match(content.innerHTML, /未触发新的 brk\/mmap 调用/);
     assert.doesNotMatch(content.innerHTML, /优先通过 brk 向上扩堆/);
+
+    const thpPagemap = JSON.parse(readFileSync(new URL('../examples/20261203T120213.644315Z/report.json', import.meta.url), 'utf8'));
+    Object.assign(state, {id: 'example--20261203T120213.644315Z', report: thpPagemap, tab: 'thp', selected: 0, phase: 2});
+    renderTHP();
+    assert.match(content.innerHTML, /有 4 个未写的邻页/);
+    assert.match(content.innerHTML, /抽样 PFN 符合 2 MiB 对齐关系/);
+    assert.match(content.innerHTML, /512 倍/);
+
+    const css = readFileSync(new URL('../work/vmobserve/web/style.css', import.meta.url), 'utf8');
+    assert.doesNotMatch(css, /body:has\(\.sequence-tutorial,\s*\.focused-lesson\)\s*:is\([^)]*(#toggle-runs|\.rail-footer)/);
   } finally {
     Object.assign(state, originalState);
     if (originalDocument === undefined) delete globalThis.document;

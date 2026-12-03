@@ -1,0 +1,1681 @@
+{
+  "schema_version": "vmobserve.run/v1",
+  "tool_version": "0.8.3",
+  "run_id": "20261203T120213.644315Z",
+  "data_origin": "real_execution",
+  "view_mode": "execution_record",
+  "status": "completed",
+  "started_at": "2026-12-03T12:02:13.644543+00:00",
+  "environment": {
+    "system": "Linux",
+    "kernel": "6.6.87.2-microsoft-standard-WSL2",
+    "machine": "x86_64",
+    "effective_uid": 0,
+    "cap_sys_admin": true,
+    "os_release": "PRETTY_NAME=\"Ubuntu 24.04.4 LTS\"\nNAME=\"Ubuntu\"\nVERSION_ID=\"24.04\"\nVERSION=\"24.04.4 LTS (Noble Numbat)\"\nVERSION_CODENAME=noble\nID=ubuntu\nID_LIKE=debian\nHOME_URL=\"https://www.ubuntu.com/\"\nSUPPORT_URL=\"https://help.ubuntu.com/\"\nBUG_REPORT_URL=\"https://bugs.launchpad.net/ubuntu/\"\nPRIVACY_POLICY_URL=\"https://www.ubuntu.com/legal/terms-and-policies/privacy-policy\"\nUBUNTU_CODENAME=noble\nLOGO=ubuntu-logo",
+    "distribution": {
+      "PRETTY_NAME": "Ubuntu 24.04.4 LTS",
+      "NAME": "Ubuntu",
+      "VERSION_ID": "24.04",
+      "VERSION": "24.04.4 LTS (Noble Numbat)",
+      "VERSION_CODENAME": "noble",
+      "ID": "ubuntu",
+      "ID_LIKE": "debian",
+      "HOME_URL": "https://www.ubuntu.com/",
+      "SUPPORT_URL": "https://help.ubuntu.com/",
+      "BUG_REPORT_URL": "https://bugs.launchpad.net/ubuntu/",
+      "PRIVACY_POLICY_URL": "https://www.ubuntu.com/legal/terms-and-policies/privacy-policy",
+      "UBUNTU_CODENAME": "noble",
+      "LOGO": "ubuntu-logo"
+    },
+    "python": "3.12.3",
+    "libc": [
+      "glibc",
+      "2.39"
+    ],
+    "allocator_environment": {
+      "GLIBC_TUNABLES": null,
+      "MALLOC_MMAP_THRESHOLD_": null,
+      "MALLOC_TRIM_THRESHOLD_": null,
+      "MALLOC_PERTURB_": null,
+      "LD_PRELOAD": null
+    },
+    "page_bytes": 4096,
+    "thp_enabled": "always [madvise] never",
+    "thp_defrag": "always defer defer+madvise [madvise] never",
+    "pmd_size": "2097152",
+    "thp_sizes": {},
+    "meminfo": "MemTotal:        6946976 kB\nMemFree:         6395732 kB\nMemAvailable:    6452044 kB\nBuffers:           20920 kB\nCached:           168540 kB\nSwapCached:            0 kB\nActive:            33920 kB\nInactive:         193288 kB\nActive(anon):       2340 kB\nInactive(anon):    38692 kB\nActive(file):      31580 kB\nInactive(file):   154596 kB\nUnevictable:           0 kB\nMlocked:               0 kB\nSwapTotal:       2097152 kB\nSwapFree:        2097152 kB\nDirty:                96 kB\nWriteback:             0 kB\nAnonPages:         38560 kB\nMapped:            78304 kB\nShmem:              2884 kB\nKReclaimable:      11288 kB\nSlab:              62600 kB\nSReclaimable:      11288 kB\nSUnreclaim:        51312 kB\nKernelStack:        4608 kB\nPageTables:         1260 kB\nSecPageTables:         0 kB\nNFS_Unstable:          0 kB\nBounce:                0 kB\nWritebackTmp:          0 kB\nCommitLimit:     5570640 kB\nCommitted_AS:      97484 kB\nVmallocTotal:   34359738367 kB\nVmallocUsed:       27280 kB\nVmallocChunk:          0 kB\nPercpu:             6912 kB\nHardwareCorrupted:     0 kB\nAnonHugePages:         0 kB\nShmemHugePages:        0 kB\nShmemPmdMapped:        0 kB\nFileHugePages:         0 kB\nFilePmdMapped:         0 kB\nUnaccepted:            0 kB\nHugePages_Total:       0\nHugePages_Free:        0\nHugePages_Rsvd:        0\nHugePages_Surp:        0\nHugepagesize:       2048 kB\nHugetlb:               0 kB\nDirectMap4k:       33792 kB\nDirectMap2M:     5056512 kB\nDirectMap1G:    10485760 kB",
+    "captured_at": "2026-12-03T12:02:13.645256+00:00",
+    "execution_context": "wsl2"
+  },
+  "sources": {
+    "run_all.py": "91caac4f222ef99f917352cfab9b0b2b79c5eb69331cbce9ed04c3f4c8c3835d",
+    "launch.py": "868fe22247e2df4f50086a7729e5d3654d254790693f830c3e26b9860920488d",
+    "doctor.py": "3551df98afe5fa89270b4074f23ba8625e9556397813270da7e12d99edaeadbd",
+    "proj5-memory-pilot/memory_probe.c": "c016fdb041c99cac0f20ee8e491ad04f5a91eb6f9f1f332fccd922cb59a471be",
+    "proj5-round2/thp_probe.c": "43e70841753b498fa7b2786f076d59a7eec24cb6c99c0e630196bd2c1b5641c4",
+    "proj5-course/allocator_probe.c": "c3f4612c8cb68a7d1faafb5a0f52096182cde30e673daf5114c738c7f74703b6",
+    "proj5-course/layout_probe.c": "60795ef2090bed0e6531be424bc2e3ee09e46bfd298ac609db70a6da779c3b1a",
+    "proj5-course/group3_link.c": "459db3c54c0fa09368bbb187899955f3d3886099ef08a600bc8c9fd191351f35",
+    "proj5-course/group3_sequence.c": "14c31a0ba276cf5ed45bfe942b0ea31523f2f96c12c446fc4f5009ebd45e09c3",
+    "proj5-course/group3_demand.c": "c622e4e937e897687451e185591bc580e0c2d37f9b13f0c1254bf1a69b977428",
+    "proj5-course/group3_stack.c": "125197bc6a6aae8ab0d69eb2c7ae66ed69acc8faf6f710f4c3230fc822a86bd4",
+    "course-labs/group4/lab4_1/fork_exec_wait.c": "363e8a1309fc3dda566de47a5610cb90620341695042f308d4bf9d22dcdf2d29",
+    "course-labs/group4/lab4_2/pthread_test.c": "575e85f16ffc4e4920c96d9687b52d66de9cba29b476a2f5637351e9eeb56073",
+    "course-labs/group4/lab4_3/user_thread_test.c": "1249083bfc46c799f83ad62a83b4ab97454abea650258088bf8b7c696187904e",
+    "course-labs/group4/lab4_4/pipe_communication.c": "77d8b3a1a1b4869ff9b28e2a6105e7844dda667250bf7e56deef616ad76c5e1c",
+    "course-labs/group4/lab4_4/thread_communication.c": "4dcfb86e4649cb503c6168d493e2eab0a182bc74adbf3069499817592b30bad8",
+    "course-labs/systems/sync.c": "425e714e8903db75ebf9232bc171c7c9ad9709a2447126da84e69fa032942a02",
+    "course-labs/systems/io_observe.py": "b000e00bbdf79d125aa7d016d0c6cf928426ce3de20b1eef978b101b7a0b5584",
+    "common/pagemap_probe.h": "fe24a939d0ddd8e0d924f150f9be04ca2e79f3f216abb14623f7cd696c9b7afc",
+    "common/probe.h": "b4662ddff4d948081dbe0f9f718d704600bc5e0d3d6569fb19f1b0be2ddfcdd6",
+    "proj5-course/access_pattern.h": "191b2771546e8365a8ede1f85db5373de3b91b291fecace74a865e3759031c45",
+    "proj5-course/group3_snapshot.h": "d18ba0edf15c13b9184161dc6a39ca1b87233c18b649539cd0494231df01c3c9",
+    "lessons/catalog/basics.json": "70c6b907cb54322fbd64b3ee28d2e6e823d4972492a7026dd0cc897d264a5007",
+    "lessons/demand/WORKSHEET.md": "4b7737efd9b42f8f00de8f29da330801852a33e346dafc04d5cd80daf249d8c8",
+    "lessons/demand/contract.c": "40fa82209b3dc6ccc4dad8dc8be00855d35e21b6aae16760c0dc3c07c397d429",
+    "lessons/demand/original-ps.json": "599bb5e6a1f285e4014a8cd98ba53a6cb69245b066808592d2e610fa4698c251",
+    "lessons/demand/student.h": "a4e4ca53cfb082999f08285b4ba24e1e38c98903ee25b2f311c16afbb4c1f10d",
+    "lessons/layout/WORKSHEET.md": "9db686a910cbb33c5b7495b2516176fde802a663587e0fc8bd9c7350d3ffe317",
+    "lessons/sequence/WORKSHEET.md": "00257712cb0e82b41305668f8a5a417ad41689f50a994a38e356ed86bd49fca6",
+    "vmobserve/__init__.py": "349ef0bd66beb6842f5f924cda191b3109e6e7e9974c19d51c200d3b1d647720",
+    "vmobserve/__main__.py": "3b93eb45fdc020f830329ad25e605b9f50db2c27c918a0b14e71a7c212fe71df",
+    "vmobserve/allocator.py": "308dbe04ba2c6886822ed0e671a8603cd1a67a34044946f97819e5780d0cceae",
+    "vmobserve/common.py": "07df3ddf560452e7cdd3ca95ae08b2ff1a56b643aa906f751fd8a7cec5ba2049",
+    "vmobserve/cow.py": "12f369f252a12c3bb31f8e22844885dd57a624b75ccf93227caafac79dbf08ca",
+    "vmobserve/diagnosis.py": "16f52bf722f9cdb954620729e1ce00ba0bf19873bbd1c0e5bfb46c7314d19640",
+    "vmobserve/evidence.py": "a1d07c80fab0600e1719ff2e770c29f00510de614603bcf07721990dd63b5533",
+    "vmobserve/export.py": "60d1fb8a7fae2a82b40e78abbe350d7cc18a9133b03124f5d785db6292551b52",
+    "vmobserve/group3.py": "1b36a367e107540d74ce71f13aa8c3a7e5a310d4bca6889712cf8cd2e344603e",
+    "vmobserve/group4.py": "9bb0759ecb522711f087d91ce9fcdf066ca9034fae9061521f6dd912a0974acf",
+    "vmobserve/layout.py": "9b50d90f32e72deee742c1fbfbe5a096d6e7e07845f3baa3c6325a080021497a",
+    "vmobserve/pagemap.py": "7eb7f8a34b6524d9c7eb034c0c04652e68d03c258ecc92ed713b0e4b8ac0925f",
+    "vmobserve/replay.py": "2721b9e9fa4a73652075b738a9821dac42fdfc73c584432e2a1bc49f85949223",
+    "vmobserve/runner.py": "f25b7217189e9880ecaa12c871d3d4d87d30334062ec38261ca936da32815faa",
+    "vmobserve/sequence.py": "c50b831b0ddfa09387c84428586cfd233d57d61d7ff8a953a7e2048d16a7add7",
+    "vmobserve/server.py": "5978a5759c6087470b5a55e761bbcc49b619578708fbc886486a50206cbcc1ed",
+    "vmobserve/smaps.py": "c6c78a96ef639f741fb6daffd62bcb82551b11e9519fbfc203f1aad4f890cdc0",
+    "vmobserve/student.py": "b352830a3de99e232b344f3aa8d2ed34a69fc7f5c236d5239ef9a934e38055f9",
+    "vmobserve/systems.py": "98a651a8b1a444a17838ea211c92c08565520f7bdbf255722446043e1880c1f9",
+    "vmobserve/thp_policy.py": "1d599914b89a2a532f1e53fdc382256933eec1d1149799d70ec2e34d90a1d2f6",
+    "vmobserve/doctor/__init__.py": "b62194ef1215a8644e8aa0df06f1b4f70910e350cd6b654962463622fc922ebb",
+    "vmobserve/doctor/__main__.py": "307299fda7b77d22c64cb51430ec75e5f59d78e9c948786afb3b2544fe45e4b7",
+    "vmobserve/doctor/checks.py": "5e1e38f0dd0f601141d07661a4a432d69fdcc10138cc0ac32215a5f635697e72",
+    "vmobserve/doctor/cli.py": "d122b735d44b2f05183553e41d9428d69d4d168886483abdbde584ab8da58033",
+    "vmobserve/doctor/probe.py": "abe2e5d4deca183265baaf637eb5e012e9aeaea0bcfd556ff9ba16c9047ab23f",
+    "vmobserve/doctor/vm.py": "c58e2cbe30ebe3b5780c87825a14acdbbf384744629ec4c9b91c7fa5a86c5a8e",
+    "vmobserve/web/app.js": "c36535c81fcd3f9ffc3bfe51fa229847a72c7910a7b1b049d61b0701155b1842",
+    "vmobserve/web/code-trace.js": "3c2a1fd71c1f298880bd5872c612b775ad40a51b2b00db6542e36122f07bb5f6",
+    "vmobserve/web/comparison-data.js": "26ca0b6edf29b8d6a042092634a54c1a6e796f53dec1f6037bb6837880df8762",
+    "vmobserve/web/course-views.js": "6fb641a5cb7faa207462525286cd8cde448a3514a0b1a235f79d3bf1113c2315",
+    "vmobserve/web/curriculum.js": "200c35819e534ec0b41ea480301261ead6b12a335080f86011f5670012e6b827",
+    "vmobserve/web/evidence-view.js": "3d5ac71e34b7473daec4f73b173930234286a3c158eb8b8d42f0616387c2c338",
+    "vmobserve/web/experiment-flow.js": "841f67f70cb428b9eaa4e326929e09e5cfa2fb304ed45a10fa5802f084efd3d8",
+    "vmobserve/web/favicon.svg": "5169559ecc1840b0d537e0433255dea6d375f6da42bb451864687b7a29a3ff24",
+    "vmobserve/web/featured-pagemap.js": "c4f22ff577522a38f2fefd8409e9736bced64ce415ad031fd715f447ee2f8f26",
+    "vmobserve/web/index.html": "a6b09d157325c4f2c2d9b108d746bd83f62b43dfab700c6f4c9d72ac696f3174",
+    "vmobserve/web/learning-report.js": "1ce64a0a37820d88bc1ab034ef11163ce37264071dd3922cec93b82e835bc72c",
+    "vmobserve/web/lesson.html": "0d6147d2505ad20f9383b66f506627870a75c778307f2708defb412a90a16f62",
+    "vmobserve/web/lesson.js": "253d8ed3ba72057870eade0e83179cf1b9b3ad749070628b6624ca991e79884a",
+    "vmobserve/web/memory-views.js": "83e6623e7228f015503f31116d098866f63f6ac1c80dc81e34920068c626c8dd",
+    "vmobserve/web/notes-library.js": "db354669c6671d2d338891cbab178c31f4f690cc1a32f844df4fa7038f73564e",
+    "vmobserve/web/notes-store.js": "81183215c8a0bb4b695284f8daaabb7ef9ca35775284c367362774b11a70f863",
+    "vmobserve/web/pagemap-view.js": "6557e7eca0366806a3635d1e94e0f360c2fc0c81366a2c79657e653a89ca07fe",
+    "vmobserve/web/practice-data.js": "1820441ce52dcf41438026ee896cc6a38d3c70246b1c01c09a4831bac1f2acce",
+    "vmobserve/web/practice-review.html": "87f9b91e7e043c4bee4419c99a8b31230aa63edf10ef2323e9165e3579b6f332",
+    "vmobserve/web/practice-review.js": "348d0276b5a3784a1277e9be2888df60da5b0a5629858956d009d9bdecbd284c",
+    "vmobserve/web/replay-comparison.js": "5d80ae606b3fc008bc595c1c191d47d6d511b95597257d0eb623fa24d1700da0",
+    "vmobserve/web/replay-notes.js": "436277d15b2d74f9db22c85b14bfa3cf5154819bccb40dcb08c2c3349ce8e01c",
+    "vmobserve/web/sequence-view.js": "4dc8606eaf40f99e88a4e84a3669aba30d54cce9dcc1b344c171d6a11ce86bc1",
+    "vmobserve/web/style.css": "23ef81d24693a215429356db5a7b9a259e8db50f9f0edecdea39d4c643a3585f",
+    "vmobserve/web/ui.js": "715aaafd38ec8110bfa06943b5d1289c141974ab510d9ec5c3435391a1189e90",
+    "package_sources.py": "908c0d94b36cf53af94b252e1fa0f479f2355ee4c11b16e075fb08a1101c6d9a",
+    "vm.ps1": "ff78a41207d3d6ad833ad817610a490f5573db752a74dadd4aeab2a921cfcff3",
+    "openeuler-vm/config.sh": "6a7f7ae037fb8e6dd237581d077e4fea93d4f9853c21fc6f46df0fbdb88eab88",
+    "openeuler-vm/retest.sh": "1389b01cdc6ecdb59595be16615a510314f63f5baa5bacea183a9861595e1076",
+    "openeuler-vm/start.sh": "91457008371138f070b9c07fd70085e5a336746ae199ca122cfcae7e33cfcec9",
+    "openeuler-vm/status.sh": "048b5f63b9e0fc16e073bf8fa1b19745a4bb3158098f8a6ffbaebc621a2d2841",
+    "openeuler-vm/wait.sh": "4cef1b3e8d43528c48e0da80929530038f9220294e662ac5fb55bae408de5a71",
+    "course-labs/group4/build.sh": "dc7cc5aa2b8bd57d28db328dbc91c57e616eb07d03805030c7dc79b76c0feadf",
+    "course-labs/group4/demo.sh": "d964458d5b31be075bd22c38502cd72ec52334bd6dc4d50207b63883f4afd5c2",
+    "course-labs/group4/lab_common.h": "2522147bccdff0e5bb5dea54763e3c01b854c63b148b9140514740cf30564598",
+    "course-labs/group4/README.md": "1ce6518b154239ad7b2676e763ed6c229f3e704060014c96647cc2af5e3dbc35",
+    "course-labs/group4/view_events.py": "15c82a3e982bbc9e41c921e1b63068396d9aff62f690421405e1227fff93214a",
+    "course-labs/group4/lab4_1/child_prog.c": "0f59e7dd417df641d09663516b6d7c22dbb92f5e069207f66378a68dac6dc0ed",
+    "LICENSE": "eb7a1d713eb919b146787629e22e4c975cb701f529a65d4d7e0fcd417558bf1c",
+    "NOTICE": "c6a3af5580b1b3b1483cb85e680bb5db5104401cb2d6f69eebb496d994761cd7"
+  },
+  "artifacts": {
+    "cases/thp-sparse-off-1/stdout.jsonl": "e20ddc069ac626f80f1df413271c321b8e7cc63d7515cbb3caee2909e086419a",
+    "cases/thp-sparse-off-1/smaps.stderr.txt": "8923b16747ffc35a0241f1c444001ae4faf7f986af4496b781867cb1162a0006",
+    "cases/thp-sparse-on-1/stdout.jsonl": "56b7b9f421220d4d095b101333457fcf64bfb6d6786e13a66c61fda77802be9e",
+    "cases/thp-sparse-on-1/smaps.stderr.txt": "e986753e8c9d3cbe36d41b68b848a319775c8982860530b93a168916976070b0",
+    "cases/thp-full-off-1/stdout.jsonl": "80c6f91979c16d697f0700cfd9e0ebc6edec38e86786b40fba3d95527e98c9fa",
+    "cases/thp-full-off-1/smaps.stderr.txt": "711e4b72a6e208bfca1a9a65862016c13edb0b1af3b1d4c5d16b1916946c7bd0",
+    "cases/thp-full-on-1/stdout.jsonl": "812600747f54136beaf7bd8fc46b1d73ab7d9c50e30e24bfda58f8d9942f06e8",
+    "cases/thp-full-on-1/smaps.stderr.txt": "96af4dbbfd14af54328773af8f999967e83aa475656612bc09d45c22dd4f1af6",
+    "environment.json": "57c366f800ed39aba37a086c13b7cadbdb3c7f0e9034fb80028231ad48795362",
+    "build/thp.stdout.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "build/compiler.stdout.log": "8497f84b2b8334c413d9c6166bd39d009ba55d2ff60a8f23e66dfa5819c2b048",
+    "build/compiler.stderr.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "build/thp.stderr.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "builds": {
+    "thp": {
+      "command": [
+        "gcc",
+        "-std=c11",
+        "-O2",
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+        "/tmp/thp-pagemap-out/20261203T120213.644315Z/source/proj5-round2/thp_probe.c",
+        "-o",
+        "/tmp/thp-pagemap-out/20261203T120213.644315Z/build/thp"
+      ],
+      "started_at": "2026-12-03T12:02:14.594750+00:00",
+      "status": "completed",
+      "exit_code": 0,
+      "error": null,
+      "finished_at": "2026-12-03T12:02:14.959754+00:00",
+      "duration_seconds": 0.365
+    }
+  },
+  "cases": [
+    {
+      "id": "thp-sparse-off-1",
+      "suite": "thp",
+      "parameters": {
+        "pattern": "sparse",
+        "thp": "off",
+        "repeat": 1,
+        "process_thp": "inherit"
+      },
+      "arguments": [
+        "off",
+        "sparse",
+        "inherit"
+      ],
+      "status": "completed",
+      "validation": {
+        "status": "passed",
+        "checks": [
+          {
+            "id": "written_values",
+            "status": "passed",
+            "observed": true,
+            "expected": true,
+            "tolerance": 0,
+            "category": "correctness"
+          },
+          {
+            "id": "no_observed_swap",
+            "status": "passed",
+            "observed": true,
+            "expected": true,
+            "tolerance": 0,
+            "category": "expectation"
+          },
+          {
+            "id": "no_major_faults",
+            "status": "passed",
+            "observed": true,
+            "expected": true,
+            "tolerance": 0,
+            "category": "expectation"
+          },
+          {
+            "id": "untouched_rss",
+            "status": "passed",
+            "observed": 0,
+            "expected": 0,
+            "tolerance": 0,
+            "category": "expectation"
+          },
+          {
+            "id": "write_checksum",
+            "status": "passed",
+            "observed": 16,
+            "expected": 16,
+            "tolerance": 0,
+            "category": "correctness"
+          },
+          {
+            "id": "thp_off_no_huge",
+            "status": "passed",
+            "observed": 0,
+            "expected": 0,
+            "tolerance": 0,
+            "category": "expectation"
+          },
+          {
+            "id": "thp_off_rss",
+            "status": "passed",
+            "observed": 64,
+            "expected": 64,
+            "tolerance": 0,
+            "category": "expectation"
+          }
+        ]
+      },
+      "data": {
+        "condition": {
+          "kind": "condition",
+          "thp_requested": "off",
+          "pattern": "sparse",
+          "page_bytes": 4096,
+          "huge_bytes": 2097152,
+          "region_bytes": 33554432,
+          "pagemap_version": 1,
+          "stride_bytes": 2097152,
+          "writes": 16,
+          "huge_aligned": true,
+          "process_thp": "inherit",
+          "process_thp_disabled": 0,
+          "madvise_result": 0,
+          "status_thp_enabled": 1
+        },
+        "samples": [
+          {
+            "kind": "sample",
+            "phase": "untouched",
+            "role": "parent",
+            "pid": 21,
+            "size_kib": 32768,
+            "rss_kib": 0,
+            "pss_kib": 0,
+            "private_dirty_kib": 0,
+            "shared_dirty_kib": 0,
+            "huge_kib": 0,
+            "swap_kib": 0,
+            "kernel_page_kib": 4,
+            "action_minor": 0,
+            "action_major": 0,
+            "pagemap": {
+              "source": "/proc/21/pagemap",
+              "status": "available",
+              "pfn_access": "not_applicable",
+              "page_bytes": 4096,
+              "cap_sys_admin": true,
+              "region_start": "728a6d000000",
+              "region_pages": 8192,
+              "sampled_count": 6,
+              "present_count": 0,
+              "swapped_count": 0,
+              "entries": [
+                {
+                  "page_index": 0,
+                  "vaddr": "728a6d000000",
+                  "label": "第 1 块首",
+                  "expected_written": false,
+                  "raw_hex": "0080000000000000",
+                  "present": false,
+                  "swapped": false,
+                  "file_shared": false,
+                  "soft_dirty": true,
+                  "pfn": null
+                },
+                {
+                  "page_index": 1,
+                  "vaddr": "728a6d001000",
+                  "label": "第 1 块次页",
+                  "expected_written": false,
+                  "raw_hex": "0080000000000000",
+                  "present": false,
+                  "swapped": false,
+                  "file_shared": false,
+                  "soft_dirty": true,
+                  "pfn": null
+                },
+                {
+                  "page_index": 256,
+                  "vaddr": "728a6d100000",
+                  "label": "第 1 块中间",
+                  "expected_written": false,
+                  "raw_hex": "0080000000000000",
+                  "present": false,
+                  "swapped": false,
+                  "file_shared": false,
+                  "soft_dirty": true,
+                  "pfn": null
+                },
+                {
+                  "page_index": 511,
+                  "vaddr": "728a6d1ff000",
+                  "label": "第 1 块末页",
+                  "expected_written": false,
+                  "raw_hex": "0080000000000000",
+                  "present": false,
+                  "swapped": false,
+                  "file_shared": false,
+                  "soft_dirty": true,
+                  "pfn": null
+                },
+                {
+                  "page_index": 512,
+                  "vaddr": "728a6d200000",
+                  "label": "第 2 块首",
+                  "expected_written": false,
+                  "raw_hex": "0080000000000000",
+                  "present": false,
+                  "swapped": false,
+                  "file_shared": false,
+                  "soft_dirty": true,
+                  "pfn": null
+                },
+                {
+                  "page_index": 513,
+                  "vaddr": "728a6d201000",
+                  "label": "第 2 块次页",
+                  "expected_written": false,
+                  "raw_hex": "0080000000000000",
+                  "present": false,
+                  "swapped": false,
+                  "file_shared": false,
+                  "soft_dirty": true,
+                  "pfn": null
+                }
+              ]
+            }
+          },
+          {
+            "kind": "sample",
+            "phase": "after_write",
+            "role": "parent",
+            "pid": 21,
+            "size_kib": 32768,
+            "rss_kib": 64,
+            "pss_kib": 64,
+            "private_dirty_kib": 64,
+            "shared_dirty_kib": 0,
+            "huge_kib": 0,
+            "swap_kib": 0,
+            "kernel_page_kib": 4,
+            "action_minor": 16,
+            "action_major": 0,
+            "pagemap": {
+              "source": "/proc/21/pagemap",
+              "status": "available",
+              "pfn_access": "visible",
+              "page_bytes": 4096,
+              "cap_sys_admin": true,
+              "region_start": "728a6d000000",
+              "region_pages": 8192,
+              "sampled_count": 6,
+              "present_count": 2,
+              "swapped_count": 0,
+              "entries": [
+                {
+                  "page_index": 0,
+                  "vaddr": "728a6d000000",
+                  "label": "第 1 块首",
+                  "expected_written": true,
+                  "raw_hex": "818000000014280d",
+                  "present": true,
+                  "swapped": false,
+                  "file_shared": false,
+                  "soft_dirty": true,
+                  "pfn": "14280d"
+                },
+                {
+                  "page_index": 1,
+                  "vaddr": "728a6d001000",
+                  "label": "第 1 块次页",
+                  "expected_written": false,
+                  "raw_hex": "0080000000000000",
+                  "present": false,
+                  "swapped": false,
+                  "file_shared": false,
+                  "soft_dirty": true,
+                  "pfn": null
+                },
+                {
+                  "page_index": 256,
+                  "vaddr": "728a6d100000",
+                  "label": "第 1 块中间",
+                  "expected_written": false,
+                  "raw_hex": "0080000000000000",
+                  "present": false,
+                  "swapped": false,
+                  "file_shared": false,
+                  "soft_dirty": true,
+                  "pfn": null
+                },
+                {
+                  "page_index": 511,
+                  "vaddr": "728a6d1ff000",
+                  "label": "第 1 块末页",
+                  "expected_written": false,
+                  "raw_hex": "0080000000000000",
+                  "present": false,
+                  "swapped": false,
+                  "file_shared": false,
+                  "soft_dirty": true,
+                  "pfn": null
+                },
+                {
+                  "page_index": 512,
+                  "vaddr": "728a6d200000",
+                  "label": "第 2 块首",
+                  "expected_written": true,
+                  "raw_hex": "8180000000142900",
+                  "present": true,
+                  "swapped": false,
+                  "file_shared": false,
+                  "soft_dirty": true,
+                  "pfn": "142900"
+                },
+                {
+                  "page_index": 513,
+                  "vaddr": "728a6d201000",
+                  "label": "第 2 块次页",
+                  "expected_written": false,
+                  "raw_hex": "0080000000000000",
+                  "present": false,
+                  "swapped": false,
+                  "file_shared": false,
+                  "soft_dirty": true,
+                  "pfn": null
+                }
+              ]
+            }
+          }
+        ],
+        "value_check": {
+          "kind": "values",
+          "sum": 16,
+          "ok": true
+        }
+      },
+      "artifacts": {
+        "jsonl": "cases/thp-sparse-off-1/stdout.jsonl",
+        "smaps": "cases/thp-sparse-off-1/smaps.stderr.txt"
+      },
+      "execution": {
+        "command": [
+          "/tmp/thp-pagemap-out/20261203T120213.644315Z/build/thp",
+          "off",
+          "sparse",
+          "inherit"
+        ],
+        "started_at": "2026-12-03T12:02:14.960462+00:00",
+        "status": "completed",
+        "exit_code": 0,
+        "error": null,
+        "finished_at": "2026-12-03T12:02:14.961881+00:00",
+        "duration_seconds": 0.001
+      },
+      "error": null,
+      "integrity": "verified"
+    },
+    {
+      "id": "thp-sparse-on-1",
+      "suite": "thp",
+      "parameters": {
+        "pattern": "sparse",
+        "thp": "on",
+        "repeat": 1,
+        "process_thp": "inherit"
+      },
+      "arguments": [
+        "on",
+        "sparse",
+        "inherit"
+      ],
+      "status": "completed",
+      "validation": {
+        "status": "passed",
+        "checks": [
+          {
+            "id": "written_values",
+            "status": "passed",
+            "observed": true,
+            "expected": true,
+            "tolerance": 0,
+            "category": "correctness"
+          },
+          {
+            "id": "no_observed_swap",
+            "status": "passed",
+            "observed": true,
+            "expected": true,
+            "tolerance": 0,
+            "category": "expectation"
+          },
+          {
+            "id": "no_major_faults",
+            "status": "passed",
+            "observed": true,
+            "expected": true,
+            "tolerance": 0,
+            "category": "expectation"
+          },
+          {
+            "id": "untouched_rss",
+            "status": "passed",
+            "observed": 0,
+            "expected": 0,
+            "tolerance": 0,
+            "category": "expectation"
+          },
+          {
+            "id": "write_checksum",
+            "status": "passed",
+            "observed": 16,
+            "expected": 16,
+            "tolerance": 0,
+            "category": "correctness"
+          }
+        ]
+      },
+      "data": {
+        "condition": {
+          "kind": "condition",
+          "thp_requested": "on",
+          "pattern": "sparse",
+          "page_bytes": 4096,
+          "huge_bytes": 2097152,
+          "region_bytes": 33554432,
+          "pagemap_version": 1,
+          "stride_bytes": 2097152,
+          "writes": 16,
+          "huge_aligned": true,
+          "process_thp": "inherit",
+          "process_thp_disabled": 0,
+          "madvise_result": 0,
+          "status_thp_enabled": 1
+        },
+        "samples": [
+          {
+            "kind": "sample",
+            "phase": "untouched",
+            "role": "parent",
+            "pid": 22,
+            "size_kib": 32768,
+            "rss_kib": 0,
+            "pss_kib": 0,
+            "private_dirty_kib": 0,
+            "shared_dirty_kib": 0,
+            "huge_kib": 0,
+            "swap_kib": 0,
+            "kernel_page_kib": 4,
+            "action_minor": 0,
+            "action_major": 0,
+            "pagemap": {
+              "source": "/proc/22/pagemap",
+              "status": "available",
+              "pfn_access": "not_applicable",
+              "page_bytes": 4096,
+              "cap_sys_admin": true,
+              "region_start": "7a386b600000",
+              "region_pages": 8192,
+              "sampled_count": 6,
+              "present_count": 0,
+              "swapped_count": 0,
+              "entries": [
+                {
+                  "page_index": 0,
+                  "vaddr": "7a386b600000",
+                  "label": "第 1 块首",
+                  "expected_written": false,
+                  "raw_hex": "0080000000000000",
+                  "present": false,
+                  "swapped": false,
+                  "file_shared": false,
+                  "soft_dirty": true,
+                  "pfn": null
+                },
+                {
+                  "page_index": 1,
+                  "vaddr": "7a386b601000",
+                  "label": "第 1 块次页",
+                  "expected_written": false,
+                  "raw_hex": "0080000000000000",
+                  "present": false,
+                  "swapped": false,
+                  "file_shared": false,
+                  "soft_dirty": true,
+                  "pfn": null
+                },
+                {
+                  "page_index": 256,
+                  "vaddr": "7a386b700000",
+                  "label": "第 1 块中间",
+                  "expected_written": false,
+                  "raw_hex": "0080000000000000",
+                  "present": false,
+                  "swapped": false,
+                  "file_shared": false,
+                  "soft_dirty": true,
+                  "pfn": null
+                },
+                {
+                  "page_index": 511,
+                  "vaddr": "7a386b7ff000",
+                  "label": "第 1 块末页",
+                  "expected_written": false,
+                  "raw_hex": "0080000000000000",
+                  "present": false,
+                  "swapped": false,
+                  "file_shared": false,
+                  "soft_dirty": true,
+                  "pfn": null
+                },
+                {
+                  "page_index": 512,
+                  "vaddr": "7a386b800000",
+                  "label": "第 2 块首",
+                  "expected_written": false,
+                  "raw_hex": "0080000000000000",
+                  "present": false,
+                  "swapped": false,
+                  "file_shared": false,
+                  "soft_dirty": true,
+                  "pfn": null
+                },
+                {
+                  "page_index": 513,
+                  "vaddr": "7a386b801000",
+                  "label": "第 2 块次页",
+                  "expected_written": false,
+                  "raw_hex": "0080000000000000",
+                  "present": false,
+                  "swapped": false,
+                  "file_shared": false,
+                  "soft_dirty": true,
+                  "pfn": null
+                }
+              ]
+            }
+          },
+          {
+            "kind": "sample",
+            "phase": "after_write",
+            "role": "parent",
+            "pid": 22,
+            "size_kib": 32768,
+            "rss_kib": 32768,
+            "pss_kib": 32768,
+            "private_dirty_kib": 32768,
+            "shared_dirty_kib": 0,
+            "huge_kib": 32768,
+            "swap_kib": 0,
+            "kernel_page_kib": 4,
+            "action_minor": 16,
+            "action_major": 0,
+            "pagemap": {
+              "source": "/proc/22/pagemap",
+              "status": "available",
+              "pfn_access": "visible",
+              "page_bytes": 4096,
+              "cap_sys_admin": true,
+              "region_start": "7a386b600000",
+              "region_pages": 8192,
+              "sampled_count": 6,
+              "present_count": 6,
+              "swapped_count": 0,
+              "entries": [
+                {
+                  "page_index": 0,
+                  "vaddr": "7a386b600000",
+                  "label": "第 1 块首",
+                  "expected_written": true,
+                  "raw_hex": "8180000000127a00",
+                  "present": true,
+                  "swapped": false,
+                  "file_shared": false,
+                  "soft_dirty": true,
+                  "pfn": "127a00"
+                },
+                {
+                  "page_index": 1,
+                  "vaddr": "7a386b601000",
+                  "label": "第 1 块次页",
+                  "expected_written": false,
+                  "raw_hex": "8180000000127a01",
+                  "present": true,
+                  "swapped": false,
+                  "file_shared": false,
+                  "soft_dirty": true,
+                  "pfn": "127a01"
+                },
+                {
+                  "page_index": 256,
+                  "vaddr": "7a386b700000",
+                  "label": "第 1 块中间",
+                  "expected_written": false,
+                  "raw_hex": "8180000000127b00",
+                  "present": true,
+                  "swapped": false,
+                  "file_shared": false,
+                  "soft_dirty": true,
+                  "pfn": "127b00"
+                },
+                {
+                  "page_index": 511,
+                  "vaddr": "7a386b7ff000",
+                  "label": "第 1 块末页",
+                  "expected_written": false,
+                  "raw_hex": "8180000000127bff",
+                  "present": true,
+                  "swapped": false,
+                  "file_shared": false,
+                  "soft_dirty": true,
+                  "pfn": "127bff"
+                },
+                {
+                  "page_index": 512,
+                  "vaddr": "7a386b800000",
+                  "label": "第 2 块首",
+                  "expected_written": true,
+                  "raw_hex": "818000000012ec00",
+                  "present": true,
+                  "swapped": false,
+                  "file_shared": false,
+                  "soft_dirty": true,
+                  "pfn": "12ec00"
+                },
+                {
+                  "page_index": 513,
+                  "vaddr": "7a386b801000",
+                  "label": "第 2 块次页",
+                  "expected_written": false,
+                  "raw_hex": "818000000012ec01",
+                  "present": true,
+                  "swapped": false,
+                  "file_shared": false,
+                  "soft_dirty": true,
+                  "pfn": "12ec01"
+                }
+              ]
+            }
+          }
+        ],
+        "value_check": {
+          "kind": "values",
+          "sum": 16,
+          "ok": true
+        }
+      },
+      "artifacts": {
+        "jsonl": "cases/thp-sparse-on-1/stdout.jsonl",
+        "smaps": "cases/thp-sparse-on-1/smaps.stderr.txt"
+      },
+      "execution": {
+        "command": [
+          "/tmp/thp-pagemap-out/20261203T120213.644315Z/build/thp",
+          "on",
+          "sparse",
+          "inherit"
+        ],
+        "started_at": "2026-12-03T12:02:14.964040+00:00",
+        "status": "completed",
+        "exit_code": 0,
+        "error": null,
+        "finished_at": "2026-12-03T12:02:14.979791+00:00",
+        "duration_seconds": 0.016
+      },
+      "error": null,
+      "integrity": "verified"
+    },
+    {
+      "id": "thp-full-off-1",
+      "suite": "thp",
+      "parameters": {
+        "pattern": "full",
+        "thp": "off",
+        "repeat": 1,
+        "process_thp": "inherit"
+      },
+      "arguments": [
+        "off",
+        "full",
+        "inherit"
+      ],
+      "status": "completed",
+      "validation": {
+        "status": "passed",
+        "checks": [
+          {
+            "id": "written_values",
+            "status": "passed",
+            "observed": true,
+            "expected": true,
+            "tolerance": 0,
+            "category": "correctness"
+          },
+          {
+            "id": "no_observed_swap",
+            "status": "passed",
+            "observed": true,
+            "expected": true,
+            "tolerance": 0,
+            "category": "expectation"
+          },
+          {
+            "id": "no_major_faults",
+            "status": "passed",
+            "observed": true,
+            "expected": true,
+            "tolerance": 0,
+            "category": "expectation"
+          },
+          {
+            "id": "untouched_rss",
+            "status": "passed",
+            "observed": 0,
+            "expected": 0,
+            "tolerance": 0,
+            "category": "expectation"
+          },
+          {
+            "id": "write_checksum",
+            "status": "passed",
+            "observed": 8192,
+            "expected": 8192,
+            "tolerance": 0,
+            "category": "correctness"
+          },
+          {
+            "id": "thp_off_no_huge",
+            "status": "passed",
+            "observed": 0,
+            "expected": 0,
+            "tolerance": 0,
+            "category": "expectation"
+          },
+          {
+            "id": "thp_off_rss",
+            "status": "passed",
+            "observed": 32768,
+            "expected": 32768,
+            "tolerance": 0,
+            "category": "expectation"
+          }
+        ]
+      },
+      "data": {
+        "condition": {
+          "kind": "condition",
+          "thp_requested": "off",
+          "pattern": "full",
+          "page_bytes": 4096,
+          "huge_bytes": 2097152,
+          "region_bytes": 33554432,
+          "pagemap_version": 1,
+          "stride_bytes": 4096,
+          "writes": 8192,
+          "huge_aligned": true,
+          "process_thp": "inherit",
+          "process_thp_disabled": 0,
+          "madvise_result": 0,
+          "status_thp_enabled": 1
+        },
+        "samples": [
+          {
+            "kind": "sample",
+            "phase": "untouched",
+            "role": "parent",
+            "pid": 23,
+            "size_kib": 32768,
+            "rss_kib": 0,
+            "pss_kib": 0,
+            "private_dirty_kib": 0,
+            "shared_dirty_kib": 0,
+            "huge_kib": 0,
+            "swap_kib": 0,
+            "kernel_page_kib": 4,
+            "action_minor": 0,
+            "action_major": 0,
+            "pagemap": {
+              "source": "/proc/23/pagemap",
+              "status": "available",
+              "pfn_access": "not_applicable",
+              "page_bytes": 4096,
+              "cap_sys_admin": true,
+              "region_start": "70b75a800000",
+              "region_pages": 8192,
+              "sampled_count": 6,
+              "present_count": 0,
+              "swapped_count": 0,
+              "entries": [
+                {
+                  "page_index": 0,
+                  "vaddr": "70b75a800000",
+                  "label": "第 1 块首",
+                  "expected_written": false,
+                  "raw_hex": "0080000000000000",
+                  "present": false,
+                  "swapped": false,
+                  "file_shared": false,
+                  "soft_dirty": true,
+                  "pfn": null
+                },
+                {
+                  "page_index": 1,
+                  "vaddr": "70b75a801000",
+                  "label": "第 1 块次页",
+                  "expected_written": false,
+                  "raw_hex": "0080000000000000",
+                  "present": false,
+                  "swapped": false,
+                  "file_shared": false,
+                  "soft_dirty": true,
+                  "pfn": null
+                },
+                {
+                  "page_index": 256,
+                  "vaddr": "70b75a900000",
+                  "label": "第 1 块中间",
+                  "expected_written": false,
+                  "raw_hex": "0080000000000000",
+                  "present": false,
+                  "swapped": false,
+                  "file_shared": false,
+                  "soft_dirty": true,
+                  "pfn": null
+                },
+                {
+                  "page_index": 511,
+                  "vaddr": "70b75a9ff000",
+                  "label": "第 1 块末页",
+                  "expected_written": false,
+                  "raw_hex": "0080000000000000",
+                  "present": false,
+                  "swapped": false,
+                  "file_shared": false,
+                  "soft_dirty": true,
+                  "pfn": null
+                },
+                {
+                  "page_index": 512,
+                  "vaddr": "70b75aa00000",
+                  "label": "第 2 块首",
+                  "expected_written": false,
+                  "raw_hex": "0080000000000000",
+                  "present": false,
+                  "swapped": false,
+                  "file_shared": false,
+                  "soft_dirty": true,
+                  "pfn": null
+                },
+                {
+                  "page_index": 513,
+                  "vaddr": "70b75aa01000",
+                  "label": "第 2 块次页",
+                  "expected_written": false,
+                  "raw_hex": "0080000000000000",
+                  "present": false,
+                  "swapped": false,
+                  "file_shared": false,
+                  "soft_dirty": true,
+                  "pfn": null
+                }
+              ]
+            }
+          },
+          {
+            "kind": "sample",
+            "phase": "after_write",
+            "role": "parent",
+            "pid": 23,
+            "size_kib": 32768,
+            "rss_kib": 32768,
+            "pss_kib": 32768,
+            "private_dirty_kib": 32768,
+            "shared_dirty_kib": 0,
+            "huge_kib": 0,
+            "swap_kib": 0,
+            "kernel_page_kib": 4,
+            "action_minor": 8192,
+            "action_major": 0,
+            "pagemap": {
+              "source": "/proc/23/pagemap",
+              "status": "available",
+              "pfn_access": "visible",
+              "page_bytes": 4096,
+              "cap_sys_admin": true,
+              "region_start": "70b75a800000",
+              "region_pages": 8192,
+              "sampled_count": 6,
+              "present_count": 6,
+              "swapped_count": 0,
+              "entries": [
+                {
+                  "page_index": 0,
+                  "vaddr": "70b75a800000",
+                  "label": "第 1 块首",
+                  "expected_written": true,
+                  "raw_hex": "81800000001313cf",
+                  "present": true,
+                  "swapped": false,
+                  "file_shared": false,
+                  "soft_dirty": true,
+                  "pfn": "1313cf"
+                },
+                {
+                  "page_index": 1,
+                  "vaddr": "70b75a801000",
+                  "label": "第 1 块次页",
+                  "expected_written": true,
+                  "raw_hex": "8180000000142b84",
+                  "present": true,
+                  "swapped": false,
+                  "file_shared": false,
+                  "soft_dirty": true,
+                  "pfn": "142b84"
+                },
+                {
+                  "page_index": 256,
+                  "vaddr": "70b75a900000",
+                  "label": "第 1 块中间",
+                  "expected_written": true,
+                  "raw_hex": "8180000000133f01",
+                  "present": true,
+                  "swapped": false,
+                  "file_shared": false,
+                  "soft_dirty": true,
+                  "pfn": "133f01"
+                },
+                {
+                  "page_index": 511,
+                  "vaddr": "70b75a9ff000",
+                  "label": "第 1 块末页",
+                  "expected_written": true,
+                  "raw_hex": "8180000000115cd8",
+                  "present": true,
+                  "swapped": false,
+                  "file_shared": false,
+                  "soft_dirty": true,
+                  "pfn": "115cd8"
+                },
+                {
+                  "page_index": 512,
+                  "vaddr": "70b75aa00000",
+                  "label": "第 2 块首",
+                  "expected_written": true,
+                  "raw_hex": "8180000000115cd9",
+                  "present": true,
+                  "swapped": false,
+                  "file_shared": false,
+                  "soft_dirty": true,
+                  "pfn": "115cd9"
+                },
+                {
+                  "page_index": 513,
+                  "vaddr": "70b75aa01000",
+                  "label": "第 2 块次页",
+                  "expected_written": true,
+                  "raw_hex": "8180000000115cda",
+                  "present": true,
+                  "swapped": false,
+                  "file_shared": false,
+                  "soft_dirty": true,
+                  "pfn": "115cda"
+                }
+              ]
+            }
+          }
+        ],
+        "value_check": {
+          "kind": "values",
+          "sum": 8192,
+          "ok": true
+        }
+      },
+      "artifacts": {
+        "jsonl": "cases/thp-full-off-1/stdout.jsonl",
+        "smaps": "cases/thp-full-off-1/smaps.stderr.txt"
+      },
+      "execution": {
+        "command": [
+          "/tmp/thp-pagemap-out/20261203T120213.644315Z/build/thp",
+          "off",
+          "full",
+          "inherit"
+        ],
+        "started_at": "2026-12-03T12:02:14.981665+00:00",
+        "status": "completed",
+        "exit_code": 0,
+        "error": null,
+        "finished_at": "2026-12-03T12:02:14.997731+00:00",
+        "duration_seconds": 0.016
+      },
+      "error": null,
+      "integrity": "verified"
+    },
+    {
+      "id": "thp-full-on-1",
+      "suite": "thp",
+      "parameters": {
+        "pattern": "full",
+        "thp": "on",
+        "repeat": 1,
+        "process_thp": "inherit"
+      },
+      "arguments": [
+        "on",
+        "full",
+        "inherit"
+      ],
+      "status": "completed",
+      "validation": {
+        "status": "passed",
+        "checks": [
+          {
+            "id": "written_values",
+            "status": "passed",
+            "observed": true,
+            "expected": true,
+            "tolerance": 0,
+            "category": "correctness"
+          },
+          {
+            "id": "no_observed_swap",
+            "status": "passed",
+            "observed": true,
+            "expected": true,
+            "tolerance": 0,
+            "category": "expectation"
+          },
+          {
+            "id": "no_major_faults",
+            "status": "passed",
+            "observed": true,
+            "expected": true,
+            "tolerance": 0,
+            "category": "expectation"
+          },
+          {
+            "id": "untouched_rss",
+            "status": "passed",
+            "observed": 0,
+            "expected": 0,
+            "tolerance": 0,
+            "category": "expectation"
+          },
+          {
+            "id": "write_checksum",
+            "status": "passed",
+            "observed": 8192,
+            "expected": 8192,
+            "tolerance": 0,
+            "category": "correctness"
+          }
+        ]
+      },
+      "data": {
+        "condition": {
+          "kind": "condition",
+          "thp_requested": "on",
+          "pattern": "full",
+          "page_bytes": 4096,
+          "huge_bytes": 2097152,
+          "region_bytes": 33554432,
+          "pagemap_version": 1,
+          "stride_bytes": 4096,
+          "writes": 8192,
+          "huge_aligned": true,
+          "process_thp": "inherit",
+          "process_thp_disabled": 0,
+          "madvise_result": 0,
+          "status_thp_enabled": 1
+        },
+        "samples": [
+          {
+            "kind": "sample",
+            "phase": "untouched",
+            "role": "parent",
+            "pid": 24,
+            "size_kib": 32768,
+            "rss_kib": 0,
+            "pss_kib": 0,
+            "private_dirty_kib": 0,
+            "shared_dirty_kib": 0,
+            "huge_kib": 0,
+            "swap_kib": 0,
+            "kernel_page_kib": 4,
+            "action_minor": 0,
+            "action_major": 0,
+            "pagemap": {
+              "source": "/proc/24/pagemap",
+              "status": "available",
+              "pfn_access": "not_applicable",
+              "page_bytes": 4096,
+              "cap_sys_admin": true,
+              "region_start": "7bcb1ca00000",
+              "region_pages": 8192,
+              "sampled_count": 6,
+              "present_count": 0,
+              "swapped_count": 0,
+              "entries": [
+                {
+                  "page_index": 0,
+                  "vaddr": "7bcb1ca00000",
+                  "label": "第 1 块首",
+                  "expected_written": false,
+                  "raw_hex": "0080000000000000",
+                  "present": false,
+                  "swapped": false,
+                  "file_shared": false,
+                  "soft_dirty": true,
+                  "pfn": null
+                },
+                {
+                  "page_index": 1,
+                  "vaddr": "7bcb1ca01000",
+                  "label": "第 1 块次页",
+                  "expected_written": false,
+                  "raw_hex": "0080000000000000",
+                  "present": false,
+                  "swapped": false,
+                  "file_shared": false,
+                  "soft_dirty": true,
+                  "pfn": null
+                },
+                {
+                  "page_index": 256,
+                  "vaddr": "7bcb1cb00000",
+                  "label": "第 1 块中间",
+                  "expected_written": false,
+                  "raw_hex": "0080000000000000",
+                  "present": false,
+                  "swapped": false,
+                  "file_shared": false,
+                  "soft_dirty": true,
+                  "pfn": null
+                },
+                {
+                  "page_index": 511,
+                  "vaddr": "7bcb1cbff000",
+                  "label": "第 1 块末页",
+                  "expected_written": false,
+                  "raw_hex": "0080000000000000",
+                  "present": false,
+                  "swapped": false,
+                  "file_shared": false,
+                  "soft_dirty": true,
+                  "pfn": null
+                },
+                {
+                  "page_index": 512,
+                  "vaddr": "7bcb1cc00000",
+                  "label": "第 2 块首",
+                  "expected_written": false,
+                  "raw_hex": "0080000000000000",
+                  "present": false,
+                  "swapped": false,
+                  "file_shared": false,
+                  "soft_dirty": true,
+                  "pfn": null
+                },
+                {
+                  "page_index": 513,
+                  "vaddr": "7bcb1cc01000",
+                  "label": "第 2 块次页",
+                  "expected_written": false,
+                  "raw_hex": "0080000000000000",
+                  "present": false,
+                  "swapped": false,
+                  "file_shared": false,
+                  "soft_dirty": true,
+                  "pfn": null
+                }
+              ]
+            }
+          },
+          {
+            "kind": "sample",
+            "phase": "after_write",
+            "role": "parent",
+            "pid": 24,
+            "size_kib": 32768,
+            "rss_kib": 32768,
+            "pss_kib": 32768,
+            "private_dirty_kib": 32768,
+            "shared_dirty_kib": 0,
+            "huge_kib": 32768,
+            "swap_kib": 0,
+            "kernel_page_kib": 4,
+            "action_minor": 16,
+            "action_major": 0,
+            "pagemap": {
+              "source": "/proc/24/pagemap",
+              "status": "available",
+              "pfn_access": "visible",
+              "page_bytes": 4096,
+              "cap_sys_admin": true,
+              "region_start": "7bcb1ca00000",
+              "region_pages": 8192,
+              "sampled_count": 6,
+              "present_count": 6,
+              "swapped_count": 0,
+              "entries": [
+                {
+                  "page_index": 0,
+                  "vaddr": "7bcb1ca00000",
+                  "label": "第 1 块首",
+                  "expected_written": true,
+                  "raw_hex": "8180000000127a00",
+                  "present": true,
+                  "swapped": false,
+                  "file_shared": false,
+                  "soft_dirty": true,
+                  "pfn": "127a00"
+                },
+                {
+                  "page_index": 1,
+                  "vaddr": "7bcb1ca01000",
+                  "label": "第 1 块次页",
+                  "expected_written": true,
+                  "raw_hex": "8180000000127a01",
+                  "present": true,
+                  "swapped": false,
+                  "file_shared": false,
+                  "soft_dirty": true,
+                  "pfn": "127a01"
+                },
+                {
+                  "page_index": 256,
+                  "vaddr": "7bcb1cb00000",
+                  "label": "第 1 块中间",
+                  "expected_written": true,
+                  "raw_hex": "8180000000127b00",
+                  "present": true,
+                  "swapped": false,
+                  "file_shared": false,
+                  "soft_dirty": true,
+                  "pfn": "127b00"
+                },
+                {
+                  "page_index": 511,
+                  "vaddr": "7bcb1cbff000",
+                  "label": "第 1 块末页",
+                  "expected_written": true,
+                  "raw_hex": "8180000000127bff",
+                  "present": true,
+                  "swapped": false,
+                  "file_shared": false,
+                  "soft_dirty": true,
+                  "pfn": "127bff"
+                },
+                {
+                  "page_index": 512,
+                  "vaddr": "7bcb1cc00000",
+                  "label": "第 2 块首",
+                  "expected_written": true,
+                  "raw_hex": "8180000000143200",
+                  "present": true,
+                  "swapped": false,
+                  "file_shared": false,
+                  "soft_dirty": true,
+                  "pfn": "143200"
+                },
+                {
+                  "page_index": 513,
+                  "vaddr": "7bcb1cc01000",
+                  "label": "第 2 块次页",
+                  "expected_written": true,
+                  "raw_hex": "8180000000143201",
+                  "present": true,
+                  "swapped": false,
+                  "file_shared": false,
+                  "soft_dirty": true,
+                  "pfn": "143201"
+                }
+              ]
+            }
+          }
+        ],
+        "value_check": {
+          "kind": "values",
+          "sum": 8192,
+          "ok": true
+        }
+      },
+      "artifacts": {
+        "jsonl": "cases/thp-full-on-1/stdout.jsonl",
+        "smaps": "cases/thp-full-on-1/smaps.stderr.txt"
+      },
+      "execution": {
+        "command": [
+          "/tmp/thp-pagemap-out/20261203T120213.644315Z/build/thp",
+          "on",
+          "full",
+          "inherit"
+        ],
+        "started_at": "2026-12-03T12:02:14.999986+00:00",
+        "status": "completed",
+        "exit_code": 0,
+        "error": null,
+        "finished_at": "2026-12-03T12:02:15.008003+00:00",
+        "duration_seconds": 0.008
+      },
+      "error": null,
+      "integrity": "verified"
+    }
+  ],
+  "error": null,
+  "related_run": null,
+  "scope": "Mechanism/function verification; no hardware performance inference, especially under QEMU TCG.",
+  "plan": [
+    {
+      "id": "thp-sparse-off-1",
+      "suite": "thp",
+      "parameters": {
+        "pattern": "sparse",
+        "thp": "off",
+        "repeat": 1,
+        "process_thp": "inherit"
+      },
+      "arguments": [
+        "off",
+        "sparse",
+        "inherit"
+      ]
+    },
+    {
+      "id": "thp-sparse-on-1",
+      "suite": "thp",
+      "parameters": {
+        "pattern": "sparse",
+        "thp": "on",
+        "repeat": 1,
+        "process_thp": "inherit"
+      },
+      "arguments": [
+        "on",
+        "sparse",
+        "inherit"
+      ]
+    },
+    {
+      "id": "thp-full-off-1",
+      "suite": "thp",
+      "parameters": {
+        "pattern": "full",
+        "thp": "off",
+        "repeat": 1,
+        "process_thp": "inherit"
+      },
+      "arguments": [
+        "off",
+        "full",
+        "inherit"
+      ]
+    },
+    {
+      "id": "thp-full-on-1",
+      "suite": "thp",
+      "parameters": {
+        "pattern": "full",
+        "thp": "on",
+        "repeat": 1,
+        "process_thp": "inherit"
+      },
+      "arguments": [
+        "on",
+        "full",
+        "inherit"
+      ]
+    }
+  ],
+  "compiler_check": {
+    "command": [
+      "gcc",
+      "--version"
+    ],
+    "started_at": "2026-12-03T12:02:14.586147+00:00",
+    "status": "completed",
+    "exit_code": 0,
+    "error": null,
+    "finished_at": "2026-12-03T12:02:14.594675+00:00",
+    "duration_seconds": 0.009
+  },
+  "finished_at": "2026-12-03T12:02:15.009533+00:00",
+  "completed": true,
+  "diagnosis": {
+    "rule_version": "2026-11-26.pagemap1",
+    "findings": [
+      {
+        "rule": "observed_thp",
+        "confidence": "confirmed",
+        "title": "smaps 已记录透明大页驻留",
+        "explanation": "AnonHugePages=32768 KiB。KernelPageSize=4 KiB，不能单独用后者判断是否使用透明大页。",
+        "evidence": [
+          {
+            "case_id": "thp-sparse-on-1",
+            "phase": "after_write",
+            "role": "parent",
+            "jsonl": "cases/thp-sparse-on-1/stdout.jsonl",
+            "smaps": "cases/thp-sparse-on-1/smaps.stderr.txt",
+            "metrics": {
+              "rss_kib": 32768,
+              "huge_kib": 32768,
+              "kernel_page_kib": 4,
+              "action_minor": 16
+            }
+          }
+        ],
+        "limitations": "这是采样时的观测；MADV_HUGEPAGE 本身不保证大页分配。"
+      },
+      {
+        "rule": "observed_thp",
+        "confidence": "confirmed",
+        "title": "smaps 已记录透明大页驻留",
+        "explanation": "AnonHugePages=32768 KiB。KernelPageSize=4 KiB，不能单独用后者判断是否使用透明大页。",
+        "evidence": [
+          {
+            "case_id": "thp-full-on-1",
+            "phase": "after_write",
+            "role": "parent",
+            "jsonl": "cases/thp-full-on-1/stdout.jsonl",
+            "smaps": "cases/thp-full-on-1/smaps.stderr.txt",
+            "metrics": {
+              "rss_kib": 32768,
+              "huge_kib": 32768,
+              "kernel_page_kib": 4,
+              "action_minor": 16
+            }
+          }
+        ],
+        "limitations": "这是采样时的观测；MADV_HUGEPAGE 本身不保证大页分配。"
+      },
+      {
+        "rule": "thp_sparse_control",
+        "confidence": "confirmed",
+        "title": "对照已确认稀疏写的驻留放大",
+        "explanation": "相同动作、步长、区域尺寸和重复编号，仅改变区域的大页建议。关闭/请求大页的 RSS 为 64/32768 KiB，次缺页为 16/16；两组实际大页驻留也不同。",
+        "evidence": [
+          {
+            "case_id": "thp-sparse-off-1",
+            "jsonl": "cases/thp-sparse-off-1/stdout.jsonl",
+            "smaps": "cases/thp-sparse-off-1/smaps.stderr.txt"
+          },
+          {
+            "case_id": "thp-sparse-on-1",
+            "jsonl": "cases/thp-sparse-on-1/stdout.jsonl",
+            "smaps": "cases/thp-sparse-on-1/smaps.stderr.txt"
+          }
+        ],
+        "limitations": "这是同轮受控功能观测；未测量延迟或吞吐，不能据此声称性能提高相同倍数。",
+        "recheck": {
+          "recipe": "thp_sparse_pair",
+          "description": "在当前执行目标重新运行 THP 开/关配对实验；比较新旧内核和大页策略后标注复验条件。"
+        }
+      },
+      {
+        "rule": "thp_full_control",
+        "confidence": "confirmed",
+        "title": "对照已确认逐页写的缺页计数差异",
+        "explanation": "相同动作、步长、区域尺寸和重复编号，仅改变区域的大页建议。关闭/请求大页的 RSS 为 32768/32768 KiB，次缺页为 8192/16；两组实际大页驻留也不同。",
+        "evidence": [
+          {
+            "case_id": "thp-full-off-1",
+            "jsonl": "cases/thp-full-off-1/stdout.jsonl",
+            "smaps": "cases/thp-full-off-1/smaps.stderr.txt"
+          },
+          {
+            "case_id": "thp-full-on-1",
+            "jsonl": "cases/thp-full-on-1/stdout.jsonl",
+            "smaps": "cases/thp-full-on-1/smaps.stderr.txt"
+          }
+        ],
+        "limitations": "这是同轮受控功能观测；未测量延迟或吞吐，不能据此声称性能提高相同倍数。",
+        "recheck": {
+          "recipe": "thp_full_pair",
+          "description": "在当前执行目标重新运行 THP 开/关配对实验；比较新旧内核和大页策略后标注复验条件。"
+        }
+      }
+    ],
+    "comparisons": [
+      {
+        "pattern": "sparse",
+        "repeat": 1,
+        "off": "thp-sparse-off-1",
+        "on": "thp-sparse-on-1",
+        "control_valid": true,
+        "rss_kib": {
+          "off": 64,
+          "on": 32768
+        },
+        "minor_faults": {
+          "off": 16,
+          "on": 16
+        },
+        "rss_ratio": 512.0
+      },
+      {
+        "pattern": "full",
+        "repeat": 1,
+        "off": "thp-full-off-1",
+        "on": "thp-full-on-1",
+        "control_valid": true,
+        "rss_kib": {
+          "off": 32768,
+          "on": 32768
+        },
+        "minor_faults": {
+          "off": 8192,
+          "on": 16
+        },
+        "rss_ratio": 1.0
+      }
+    ],
+    "cow_observations": [],
+    "policy_comparisons": [],
+    "references": [
+      "https://docs.kernel.org/filesystems/proc.html",
+      "https://docs.kernel.org/admin-guide/mm/pagemap.html",
+      "https://docs.kernel.org/admin-guide/mm/transhuge.html",
+      "https://man7.org/linux/man-pages/man2/getrusage.2.html",
+      "https://man7.org/linux/man-pages/man3/dl_iterate_phdr.3.html"
+    ],
+    "confidence_labels": {
+      "confirmed": "已确认（限列出的观测与对照）",
+      "probable": "可能原因",
+      "insufficient_evidence": "证据不足"
+    }
+  }
+}

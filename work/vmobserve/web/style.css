@@ -1517,8 +1517,8 @@ html:has(.seq-navigation) { scroll-padding-bottom: calc(84px + env(safe-area-ins
 .address-trial { margin-block: 16px; }
 .address-trial td { font-family: var(--font-mono); overflow-wrap: anywhere; }
 #sequence-source { display: none; }
-body:has(.sequence-tutorial, .focused-lesson) #sequence-source { display: inline; font-size: 13px; font-weight: 650; }
-body:has(.sequence-tutorial, .focused-lesson) :is(#toggle-runs, .rail-footer, .dataset-label, #metadata) { display: none; }
+body:has(.sequence-tutorial, .focused-lesson) :is(.dataset-label, #metadata) { display: none; }
+body:has(.sequence-tutorial, .focused-lesson) .dataset-pill { padding: 4px 10px; font-size: 12.5px; }
 .lesson-conditions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
 .conditions-label { font-size: 12.5px; font-weight: 700; color: var(--muted); min-width: 3.4em; }
 .lesson-conditions .condition-tab {

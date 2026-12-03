@@ -9,6 +9,11 @@ from pathlib import Path
 import platform
 import re
 import sys
+
+if sys.version_info < (3, 10):
+    sys.stderr.write("VMObserve 需要 Python 3.10 或更高版本，当前为 Python %d.%d.%d。\n" % sys.version_info[:3])
+    raise SystemExit(1)
+
 from threading import Thread
 from urllib.error import HTTPError
 from urllib.parse import urlencode
@@ -35,6 +40,7 @@ PROCESS_PAIRED = {"allow": "20261125T110630.221939Z", "disable": "20261125T11065
 OPENEULER_PROCESS_PAIRED = {"allow": "20261126T111928.837850Z", "disable": "20261126T112012.869310Z"}
 COW_PAGEMAP = "20261126T123621.058829Z"
 DEMAND_PAGEMAP = "20261126T124107.942264Z"
+THP_PAGEMAP = "20261203T120213.644315Z"
 REPORT_HASHES = {
     BASELINE: "7471631ce89130bfcf0caef4bacb0ef6de291ce11405d17279d76ac922c880a8",
     PAIRED[0]: "53118ce1664fbc55b7884aac42794065de71a22cee14cd39649b319ec4f9fea0",
@@ -45,6 +51,7 @@ REPORT_HASHES = {
     OPENEULER_PROCESS_PAIRED["disable"]: "ca0eedb69eb4809148aae0609c1f2f9c2dc1de613d1feb8e98b0bee36b95185f",
     COW_PAGEMAP: "38098ba44d0815b58cd3027571d38b3bdb5330d19cb69a7f8ab58d7773d708eb",
     DEMAND_PAGEMAP: "66e00ca6c8098178071c1ca3b27e97100f15e8582c8e87f87de5348d9b02be93",
+    THP_PAGEMAP: "d085266e78735cad82cfc394ab7710e9a66c12d8fedb8b4f0a7d16592c3222c6",
 }
 
 
@@ -97,11 +104,11 @@ def csv_rows(payload):
     return list(csv.DictReader(io.StringIO(payload.decode("utf-8-sig"))))
 
 
-def checked_pages(get, run, case_id):
+def checked_pages(get, run, case_id, expected_distro="openEuler"):
     report = report_for(get, run)
     case = next(c for c in report["cases"] if c["id"] == case_id)
-    require(report["environment"]["distribution"]["ID"] == "openEuler"
-            and case["validation"]["status"] == "passed", f"{run}: expected a validated openEuler case")
+    require((not expected_distro or report["environment"]["distribution"]["ID"] == expected_distro)
+            and case["validation"]["status"] == "passed", f"{run}: expected a validated {expected_distro or 'Linux'} case")
     raw = [json.loads(line) for line in get("evidence", run, case=case_id, kind="jsonl").splitlines()]
     events = {(e["phase"], e["role"]): e for e in raw if e["kind"] == "pagemap"}
     stages = {}
@@ -131,10 +138,25 @@ def verify_pagemap(get):
     before, after = (demand[phase, "parent"][1] for phase in ("allocated", "write_quarter"))
     require(before["vaddr"] == after["vaddr"] and before["present"] is False and after["present"] is True,
             "demand page 1: expected Present 0 to 1 at the same address")
+    thp_off = checked_pages(get, THP_PAGEMAP, "thp-sparse-off-1", expected_distro="ubuntu")["after_write", "parent"]
+    thp_on = checked_pages(get, THP_PAGEMAP, "thp-sparse-on-1", expected_distro="ubuntu")["after_write", "parent"]
+    collateral = [idx for idx in sorted(thp_on)
+                  if thp_on[idx]["expected_written"] is False and thp_on[idx]["present"] is True
+                  and thp_off[idx]["present"] is False]
+    require(collateral == [1, 256, 511, 513], "THP sparse: expected four collateral resident neighbors")
+    base0 = int(thp_on[0]["pfn"], 16)
+    base1 = int(thp_on[512]["pfn"], 16)
+    require(base0 % 512 == 0 and base1 % 512 == 0
+            and all(int(thp_on[idx]["pfn"], 16) == base0 + idx for idx in (0, 1, 256, 511))
+            and int(thp_on[513]["pfn"], 16) == base1 + 1,
+            "THP sparse: expected 2 MiB-aligned contiguous PFNs")
     return {"cow": {"run_id": COW_PAGEMAP, "report_sha256": REPORT_HASHES[COW_PAGEMAP],
                     "fork_shared_count": len(cow["fork_shared", "parent"]), "split_after_write": split["child_write"]},
             "demand": {"run_id": DEMAND_PAGEMAP, "report_sha256": REPORT_HASHES[DEMAND_PAGEMAP],
-                       "page_index": 1, "vaddr": after["vaddr"], "present": [before["present"], after["present"]]}}
+                       "page_index": 1, "vaddr": after["vaddr"], "present": [before["present"], after["present"]]},
+            "thp": {"run_id": THP_PAGEMAP, "report_sha256": REPORT_HASHES[THP_PAGEMAP],
+                    "execution_context": "wsl2", "collateral_neighbors": collateral,
+                    "contiguous_2mib_blocks": [hex(base0), hex(base1)]}}
 
 
 def verify_demand(get, run, process=None):
