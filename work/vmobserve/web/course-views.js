@@ -3,6 +3,7 @@ import { newestReplay, demandEnvironmentReplays, demandProcessCandidates } from 
 import { demandPracticeEvidence, practiceAttemptSchema } from './practice-data.js';
 import { demandPairTimeline, demandMetricData, demandRepeatReadings, demandRepeatMetric, demandMeasurement, demandExerciseReadings, gradeDemandExercise } from './comparison-data.js';
 import { renderDemandPagemapPanel } from './pagemap-view.js';
+import { buildCodeTrace, renderCodeTracePanel, renderStepPrompt, renderStepTakeaway } from './code-trace.js';
 
 function renderLayout() {
   const intro = `<div class="course-intro">
@@ -180,7 +181,7 @@ function stackSteps(c) {
       kernel: signal === 11 ? `离开最后采样点继续递归时，栈终于撞穿了 ${kib(data.condition.limit_kib)} 上限。Linux 拒绝再扩栈，向子进程发送 11 号信号 SIGSEGV（段错误）强行终止。` :
         signal ? 'Linux 把终止子进程的信号报告给等待它的父进程。' : '递归顺利触底并层层返回，子进程退出后 Linux 回收其资源，并把退出码交给父进程。',
       result: signal
-        ? `看清这两个区别：采样日志最后只抓到第 ${lastCount} 层（崩溃前最后一帧快照），真正标明死因的是系统返回的终止信号 ${signal}${signal === 11 ? '（SIGSEGV 段错误）' : ''}。展开下方“查看这一步的原文”，再点“采样数据 JSONL”可核对上限 ${kib(data.condition.limit_kib)} 与退出状态。`
+        ? `看清这两个区别：采样日志最后只抓到第 ${lastCount} 层（崩溃前最后一帧快照），真正标明死因的是系统返回的终止信号 ${signal}${signal === 11 ? '（SIGSEGV 段错误）' : ''}。展开下方“核对本步栈映射与退出状态记录”，再点“采样数据 JSONL”可核对上限 ${kib(data.condition.limit_kib)} 与退出状态。`
         : `设定栈上限 ${kib(data.condition.limit_kib)}，本次顺利完成最深 ${lastCount} 层采样并安全返回，子进程正常退出（退出码 ${exit_code}，未触发 SIGSEGV）。`});
   }
   return steps;
@@ -552,6 +553,66 @@ function demandStepReadings(sample, previous) {
   return rows;
 }
 
+let trackedDemandPageIndex = null;
+
+/**
+ * 3.3 按需调页交互：让学生任选一张哨兵页，跨“申请后 → 写到 ¼ → 写到 ½ → 写完”四步盯住它的 Present 0→1 变化。
+ * @param {Array<object>} samples
+ * @param {string} activePhase
+ * @returns {string}
+ */
+function renderDemandPageTracker(samples, activePhase) {
+  const trackedPhases = [
+    ['allocated', '申请后'],
+    ['write_quarter', '写到 ¼'],
+    ['write_half', '写到 ½'],
+    ['write_all', '写完']
+  ];
+  const phaseSamples = trackedPhases
+    .map(([phase, label]) => ({ phase, label, sample: samples.find(s => s.phase === phase) }))
+    .filter(item => item.sample?.pagemap?.status === 'available' && Array.isArray(item.sample.pagemap.entries) && item.sample.pagemap.entries.length);
+  if (phaseSamples.length < 2) return '';
+
+  const baseEntries = phaseSamples[0].sample.pagemap.entries;
+  const pageIndices = baseEntries.map(e => e.page_index);
+  if (!pageIndices.includes(trackedDemandPageIndex)) {
+    // 默认选一张在申请后 Present=0、写到 1/4 后变 Present=1 的代表页（若无则取第 1 张）
+    const flipPage = baseEntries.find(e => !e.present && phaseSamples.slice(1).some(ps =>
+      ps.sample.pagemap.entries.find(x => x.page_index === e.page_index)?.present
+    ));
+    trackedDemandPageIndex = (flipPage || baseEntries[0]).page_index;
+  }
+
+  const pageLabel = entry => {
+    const fallback = `第 ${entry.page_index} 页`;
+    return !entry.label || entry.label === fallback ? fallback : `#${entry.page_index} ${entry.label}`;
+  };
+  const selectedMeta = baseEntries.find(e => e.page_index === trackedDemandPageIndex) || baseEntries[0];
+  const timelineHtml = phaseSamples.map(({ phase, label, sample }) => {
+    const entry = sample.pagemap.entries.find(e => e.page_index === trackedDemandPageIndex);
+    const isNow = phase === activePhase;
+    const present = Boolean(entry?.present);
+    const pfn = entry?.pfn ? '0x' + String(entry.pfn).replace(/^0x/i, '') : null;
+    const stateText = !entry ? '未采到' : present ? (pfn ? `Present = 1 · PFN ${pfn}` : 'Present = 1 · 已分物理页') : 'Present = 0 · 尚未分物理页';
+    return `<div class="tracker-stage ${present ? 'is-present' : 'is-absent'}${isNow ? ' is-now' : ''}">
+      <span class="tracker-stage-name">${esc(label)}${isNow ? '（当前）' : ''}</span>
+      <strong class="tracker-stage-state">${esc(stateText)}</strong>
+    </div>`;
+  }).join('');
+
+  return `<section class="page-tracker" id="demand-page-tracker" aria-label="选一页跟踪按需调页">
+    <div class="tracker-head">
+      <strong>挑一页盯紧它：看它何时真正住进物理内存</strong>
+      <span class="tracker-sub">点击下方任意抽样页，再点顶部步骤前进/回退，它会自动跨步骤锁定同一张虚拟页</span>
+    </div>
+    <div class="tracker-picks" role="group" aria-label="选择跟踪的哨兵页">
+      ${baseEntries.map(e => `<button type="button" class="tracker-pick" data-track-page="${esc(e.page_index)}" aria-pressed="${e.page_index === trackedDemandPageIndex}">${esc(pageLabel(e))}</button>`).join('')}
+    </div>
+    <p class="tracker-selected-info">正在盯紧：<strong>${esc(pageLabel(selectedMeta))}</strong>${selectedMeta.vaddr ? `（虚拟地址 <code>0x${esc(String(selectedMeta.vaddr).replace(/^0x/i, ''))}</code>）` : ''}</p>
+    <div class="tracker-timeline">${timelineHtml}</div>
+  </section>`;
+}
+
 function renderMemorySteps(c, cases) {
   const demand = c.suite === 'demand512';
   const controlled = demand && Boolean(c.parameters.thp_advice);
@@ -608,24 +669,83 @@ function renderMemorySteps(c, cases) {
   const runHint = demand
     ? `将在${targetEnv}实跑 1 次 512 MiB 按需调页（约数秒至十余秒）；如果一直停在这一步，跑完会自动切到新记录并与本次对照`
     : `将在${targetEnv}实跑 1 轮各栈限额递归实验（约数秒）；如果一直停在这一步，跑完会自动切到新记录并保留当前限额对照`;
+  const demandPrompts = {
+    before_alloc: ['程序马上要一口气申请 512 MiB，动手之前目标映射存在吗？', '点开下方 C 源码条确认出发点，下一步马上看“只申请、不写入”的反直觉场面！'],
+    allocated: ['程序已经拿到 512 MiB 虚拟地址了——里面每一页现在都住进内存条了吗？', '对比下方的虚拟映射大小（512 MiB）和物理驻留（RSS），再瞄一眼页表 Present 位是不是依然为 0！'],
+    write_quarter: ['往 A 段（前 1/4，128 MiB）敲完字节后，RSS 和页表 Present 会跟着涨到哪？', '对比上一步读数：Linux 是不是真的只给写到的那 1/4 现配物理页，其余 3/4 继续按兵不动？'],
+    write_half: ['继续往 B 段写入，累计写到 256 MiB——物理内存占用会老老实实同步翻倍吗？', '盯住已写页与未写页的分界，亲眼感受 Linux “用一页、给一页”的请求分页机制。'],
+    write_all: ['把最后一半（C 段）也写完，512 MiB 这下总算全部落进内存条了吧？', '核对目标映射 RSS 与页表哨兵页，看是不是已经齐刷刷变成 Present = 1。'],
+    freed: ['调用 free / munmap 后，这块 512 MiB 巨无霸会留着复用，还是直接从进程里清场？', '回想一下 3.2 的 1 KiB 小堆块，对比这里 512 MiB 大块释放后的不同命运！']
+  };
+  const stackPrompts = [
+    ['程序给栈画了大小上限，还没开始递归前，Linux 会把整个上限一次性配满物理页吗？', '点开下方 C 源码条确认 setrlimit，再看栈映射大小和 RSS 的起点。'],
+    ['每往下递归一层就压入一个局部数组并写入，栈映射会怎么跟着长高？', '对比递归前后的栈映射大小和 RSS，留意当前采样抓到的是第几层。'],
+    ['递归深度冲破栈上限那一刻，程序是报错返回，还是被内核当场发信号击毙？', '千万分清两个数：日志最后抓到的“采样层数”，和 wait4 拿到的“真正死因 SIGSEGV (11)”！']
+  ];
+  const promptHtml = demand
+    ? renderStepPrompt(...(demandPrompts[sample?.phase] || []))
+    : renderStepPrompt(...(stackPrompts[state.phase] || []));
+  const codeTrace = buildCodeTrace(
+    demand ? (controlled ? 'demand512-thp' : 'demand512') : 'stack',
+    demand ? (sample?.phase || 'before_alloc') : state.phase,
+    demand
+      ? { thpAdvice: c.parameters.thp_advice, processThp: c.parameters.process_thp }
+      : { limitKib: c.parameters.limit_kib, frameBytes: c.data?.condition?.frame_bytes }
+  );
+  const demandTakeaways = {
+    before_alloc: ['申请前目标映射还不存在，进程只带着基础运行环境轻装出发。', '点下一步：调用 malloc / mmap 拿到 512 MiB 虚拟地址后，物理内存会立刻涨吗？'],
+    allocated: ['512 MiB 虚拟地址已经登记好，但物理内存（RSS）几乎纹丝不动、抽样页 Present = 0——Linux 先给“门牌号”，绝不提前浪费内存条！', '点下一步：往 A 段（前 1/4）逐页写入一个字节，看看哪批页的 Present 率先翻成 1。'],
+    write_quarter: ['只写前 1/4（128 MiB），就只给这 1/4 分了物理页，其余 3/4 依然保持 Present = 0，这就是请求分页（按需调页）！', '点下一步：继续往 B 段写到 1/2，验证物理驻留是不是严格跟写入量同步增长。'],
+    write_half: ['累计写到 256 MiB，RSS 也精准翻倍到一半，未写的后半段依旧按兵不动。', '点下一步：把剩下的 C 段全部写完，看看 512 MiB 满载驻留后的样子。'],
+    write_all: ['全部 512 MiB 都已触碰，目标映射 RSS 达到满载，抽样页齐刷刷变为 Present = 1。', '点下一步：调用 free / munmap 归还这块 512 MiB 巨无霸，看映射是不是立刻清场。'],
+    freed: ['释放后 512 MiB 大映射被内核直接撤销，目标 VMA 从 smaps 里彻底消失。', '想继续挑战？点下方按钮看 3.3 另一半「栈增长与溢出」，观察栈撞穿上限时的 SIGSEGV！']
+  };
+  const stackTakeaways = [
+    ['程序用 setrlimit 给栈画了红线，但递归还没开始，栈只占了很小一块初始物理页。', '点下一步：进入深层递归，看栈映射怎样随着局部数组不断向下扩张。'],
+    ['每次递归压入新栈帧并写入，只要没超过 RLIMIT_STACK 红线，Linux 就会通过缺页自动帮栈扩容。', '点下一步：看看递归最终是平安返回，还是撞穿红线触发 SIGSEGV！'],
+    [outcome?.signal
+      ? '栈一旦越过上限，Linux 立刻拒绝扩容并发出 11 号信号 SIGSEGV 终止进程——别把“崩溃前最后采到的层数”误当成死因，真正铁证是 wait4 的信号！'
+      : '在当前栈限额下递归没有越界，程序平安返回退出码 0；切换上方更小的栈上限，立刻对照栈溢出！',
+    '可以去笔记页记下你的 3.3 结论，或从侧栏进入第 3 站（COW 写时复制）看父子进程怎样共享物理页！']
+  ];
+  const takeawayHtml = demand
+    ? renderStepTakeaway(...(demandTakeaways[sample?.phase] || []))
+    : renderStepTakeaway(...(stackTakeaways[state.phase] || []));
+  const pageTrackerHtml = demand && !controlled ? renderDemandPageTracker(samples, sample?.phase || '') : '';
+  const codePanel = renderCodeTracePanel(codeTrace);
+
   $('#content').innerHTML = `<section class="seq-reading focused-lesson${demand ? ' demand-reading' : ''}"><header class="focus-intro"><small class="question-kicker">实验 3.3 · ${processThp ? '512 MiB 进程级大页对照' : controlled ? '512 MiB 透明大页对照' : demand ? '按需调页' : '栈增长与溢出'} · ${replayOriginLabel(state.report)}</small><h1>${title}</h1>
-    ${state.phase === 0 ? `<p>${demand ? '先预测只申请时的 RSS，再看每次多写一段后，实际多用了多少物理内存。' : '跟着递归观察栈怎样增长，最后用退出码或信号分清正常返回和栈溢出。'}</p>` : ''}</header>
+    ${state.phase === 0 ? `<p>${demand ? '先猜一猜：刚拿到 512 MiB 虚拟地址时，物理内存（RSS）到底涨没涨？接着每写一段，看内核怎样按需分物理页。' : '跟着递归一层层往下钻，看栈怎么自动扩张，直到撞穿上限触发 SIGSEGV！'}</p>` : ''}</header>
     ${modeSwitcher}${stackConditions}${steps.length ? stepNavigation(steps.map(s => s.title), state.phase, 'data-course-step') : ''}
     <section class="seq-panel" id="sequence-result"><div class="panel-title-row"><h2 id="memory-heading">${esc(step?.title || '缺少采样')}</h2>${last ? stackBadge : ''}${controlledSelector}</div>
+    ${promptHtml}
+    ${codePanel}
     ${controlled ? '<details class="secondary-fold"><summary>查看这一组的单步记录</summary>' : ''}
     ${step ? stepExplanation(step.program, step.kernel, step.result) : missingReading()}
     ${sample && sample.phase !== 'before_alloc' ? sampleReadings(demand
       ? demandStepReadings(sample, samples[state.phase - 1])
       : [['目标映射大小', kib(sample.size_kib)], ['目标映射 RSS', kib(sample.rss_kib)]]) : ''}
+    ${pageTrackerHtml}
     ${demand && !controlled && sample ? renderDemandPagemapPanel(sample, { caseRecord: c, findings: state.report?.diagnosis?.findings }) : ''}
-    ${step ? `<details class="secondary-fold"><summary>查看这一步的原文</summary><div class="raw-links">${evidenceButtons(c, rawOpts, ['jsonl','smaps','pagemap','kernel'])}</div></details>` : ''}
+    ${step ? `<details class="secondary-fold"><summary>${demand ? '核对本步 smaps 映射行与页表原始记录' : '核对本步栈映射与退出状态记录'}</summary>
+      <p class="raw-guide">${demand ? '怎么查证：先点 <code>smaps</code> 核对 512 MiB 段的 <code>Size</code>、<code>Rss</code> 与 <code>AnonHugePages</code>，再点 <code>pagemap</code> 看抽样页的 Present 位。' : '怎么查证：点 <code>smaps</code> 核对 <code>[stack]</code> 段的实时扩张大小，点「采样数据 JSONL」核对 <code>RLIMIT_STACK</code> 上限与 <code>wait4</code> 返回的退出码/信号。'}</p>
+      <div class="raw-links">${evidenceButtons(c, rawOpts, ['jsonl','smaps','pagemap','kernel'])}</div></details>` : ''}
     ${step && c.validation?.status !== 'passed' ? `<p class="integrity-warning">本次实测与预期有差异。<a href="/#${new URLSearchParams({run:state.id,topic:'evidence'})}">查看核对结果</a></p>` : ''}
     ${controlled ? '</details>' : ''}
     ${original}${demand && !controlled && last ? `<div class="practice-action lesson-note-action"><a class="btn-link" href="/lesson?${new URLSearchParams({run:state.id,case:c.id})}">用这次实测写小结 →</a><span class="practice-hint">会把本组真实数据带入思考题笔记页</span></div>` : ''}
     ${!controlled && (last || !step) ? lessonPractice(c.suite, demand ? '再跑一次，比较驻留量' : '复做不同栈上限的对照', reading, '', runHint) : ''}
+    ${takeawayHtml}
     ${step ? stepControls(state.phase, steps.length, next) : ''}</section>
     ${demand && (controlled || last) ? demandPolicyPanel(c, sample, rounds, practice) : ''}
     </section>`;
+  if (pageTrackerHtml) {
+    $('#demand-page-tracker')?.addEventListener('click', event => {
+      const btn = event.target.closest('[data-track-page]');
+      if (!btn) return;
+      trackedDemandPageIndex = Number(btn.dataset.trackPage);
+      renderMemorySteps(c, cases);
+    });
+  }
   if (controlled) {
     bindDemandTimeline();
     bindDemandEvidencePractice(practice, c, sample?.phase);

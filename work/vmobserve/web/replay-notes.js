@@ -119,15 +119,15 @@ export function renderReplayNotes() {
   const prior = reportChoices(binding);
   document.querySelector('#content').insertAdjacentHTML('beforeend',
     '<details class="replay-notes" id="replay-notes"><summary>记录本步的预测、观测与解释</summary>' +
-    '<p class="detail-copy">当前案例 ' + esc(binding.case_ids.join('、')) + ' · 回放位置 ' +
-    (binding.step_index + 1) + '。草稿保存在当前浏览器；可导出备份，再到另一浏览器导入。</p>' +
+    '<p class="detail-copy">当前案例 ' + esc(binding.case_ids.join('、')) + ' · 第 ' +
+    (binding.step_index + 1) + ' 步。笔记只存在你当前浏览器里，不会上传到任何服务器；换电脑时点「导出全部笔记」就能带走。</p>' +
     fields.map((field, i) => '<label>' + ['我的预测', '我在原文中看到的结果', '解释与下一次复验'][i] +
       '<textarea data-note-field="' + field + '" rows="3" maxlength="100000">' + esc(draft[field]) + '</textarea></label>').join('') +
     '<div class="actions"><button data-note-action="save" class="primary">保存这一步的笔记</button>' +
     '<button data-note-action="export">导出全部笔记</button>' +
     '<button data-note-action="import">导入笔记</button><input class="note-file" type="file" accept=".json,application/json" hidden></div>' +
     '<p class="note-status" role="status" aria-live="polite"></p><button data-note-action="undo-restore" hidden>撤销这次草稿替换</button>' +
-    '<p class="detail-copy">保存时附上案例与采样、原始文件路径和报告哈希。个人解释保留为未评分。</p>' +
+    '<p class="detail-copy">填完上面三栏，点下方「导出实验报告 HTML」，系统就会把你的思考和本次真实采样（连带文件校验指纹）自动拼成一份可直接交作业的实验报告——你的个人见解会原样保留，绝不自动扣分！</p>' +
     (focusReport ? '<div class="notes-report">' +
       (prior.length ? '<label>一并导出已保存的 3.2 笔记<select class="prior-note"><option value="">只导出本步</option>' +
         prior.map((record, index) => '<option value="' + index + '">' +

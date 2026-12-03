@@ -54,7 +54,7 @@ export function directory(active) {
       <svg aria-hidden="true" viewBox="0 0 32 32"><g fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="11" height="11" rx="2"/><rect x="18" y="3" width="11" height="11" rx="2"/><rect x="3" y="18" width="11" height="11" rx="2"/><rect x="18" y="18" width="11" height="11" rx="2"/></g></svg>
       <div>
         <strong>VMObserve</strong>
-        <span>重点任务可视化实验台</span>
+        <span>Linux 虚拟内存实验台</span>
       </div>
     </a>
 
@@ -64,7 +64,7 @@ export function directory(active) {
         <h2 id="rail-directory-title">目录</h2>
         <select id="mobile-directory" aria-labelledby="rail-directory-title"></select>
       </div>
-      <a class="rail-link rail-home" data-nav="home" href="/">实验台首页</a>
+      <a class="rail-link rail-home" data-nav="home" href="/">学习总览（首页）</a>
       <div class="rail-group">
         <a class="rail-group-title" data-lab="focus" href="/labs/focus">重点任务目录</a>
         <div id="course-directory"></div>
@@ -87,7 +87,7 @@ export function directory(active) {
   menu.onclick = () => setMenu(menu.getAttribute('aria-expanded') === 'false');
   $('#rail-navigation').addEventListener('click', event => { if (event.target.closest('a')) setMenu(false); });
   const select = $('#mobile-directory');
-  select.innerHTML = '<option value="">实验台首页</option>';
+  select.innerHTML = '<option value="">学习总览（首页）</option>';
   const focusIds = ['3.2', '3.3'];
   const replayPaths = {'3.2': '/labs/3.2?replay=sequence', '3.3': '/labs/3.3?replay=demand512'};
   $('#course-directory').innerHTML = focusIds.map(id =>
@@ -249,22 +249,72 @@ export function renderSystems() {
 
 export function renderHome() {
   document.body.classList.add('course-reading');
-  document.title = '重点任务可视化实验台 · VMObserve';
+  document.title = 'Linux 虚拟内存与请求分页实验台 · VMObserve';
   markLab('home');
 
+  const roadmap = [
+    {
+      step: '01 · 先领“虚拟门牌号”',
+      title: '连续三次 malloc 与映射合并（3.2）',
+      question: '程序连着要了三块内存，Linux 的“户口本”里却只出现两段区间？两块共用一段时，物理内存（RSS）可千万别算两遍！',
+      learn: '知识点：brk 扩堆、匿名 mmap、相邻 VMA 合并、按映射去重算 RSS',
+      href: '/labs/3.2?replay=sequence',
+      cta: '从第 1 站出发 →'
+    },
+    {
+      step: '02 · 啥时候才真住进内存条？',
+      title: '按需调页与栈增长（3.3）',
+      question: '嘴上要到了 512 MiB，内存条却纹丝不动！Linux 到底有多“抠门”？一直递归下去，栈又是在哪一步撞墙触发 SIGSEGV？',
+      learn: '知识点：请求分页（Present 0→1）、按需分配、进程级 THP 禁用反例、SIGSEGV',
+      href: '/labs/3.3?replay=demand512',
+      cta: '进入第 2 站 →'
+    },
+    {
+      step: '03 · 父子进程先合租、改写再分家',
+      title: '写时复制 COW（拓展实验）',
+      question: 'fork 完明明多了一个子进程，物理内存总账（PSS 合计）居然没翻倍？只改写 1/4 的页时，看页帧号（PFN）怎么精准“分家”！',
+      learn: '知识点：PTE 临时只读、写保护缺页复制、RSS vs PSS 共享折半、PFN 实证',
+      href: '/#topic=baseline',
+      cta: '进入第 3 站 →'
+    },
+    {
+      step: '04 · 小格子换成 2 MiB 大包间',
+      title: '透明大页 THP（拓展实验）',
+      question: '两组程序都只轻轻写了 16 个字节！把 4 KiB 基础页换成 2 MiB 大页后，物理内存占用竟然直接相差 512 倍？',
+      learn: '知识点：PMD 2 MiB 透明大页、AnonHugePages、稀疏写放大与缺页权衡',
+      href: '/#topic=thp',
+      cta: '进入第 4 站 →'
+    }
+  ];
+
   $('#content').innerHTML = `<article class="workbench-overview">
-      <header class="focus-intro"><small class="question-kicker">华中科技大学 · 操作系统课程实践</small>
-        <h1>重点任务可视化实验台</h1>
-        <p>调用 <code>malloc</code> 申请一块内存、再往里写数据时，Linux 在后台到底做了什么？这里把真实运行抓下来的记录按步骤拆开，带你看清每一步的来龙去脉。</p>
+      <header class="focus-intro"><small class="question-kicker">华中科技大学 · 操作系统课程实践 · 页式管理与请求分页专题</small>
+        <h1>Linux 虚拟内存与请求分页实验台</h1>
+        <p>书本上的页表、缺页中断和写时复制总觉得很抽象？本实验台把四个真实跑在 Linux 里的 C 实验连成一条主线：<strong>先领虚拟地址 → 写入时才分物理页 → 父子共享再分裂 → 切换大页粒度</strong>。每一步先抛个反直觉的问题，随时点开折叠 C 源码对照真实采样，带你把操作系统“黑盒”拆开看明白！</p>
       </header>
-      <a class="btn-link primary" href="/labs/3.2?replay=sequence">开始 3.2 · 连续三次 malloc →</a>
-      <section class="overview-guide featured-pagemap" aria-label="openEuler 页表实测"></section>
-      <section class="overview-guide"><h2>怎么看懂一次实验</h2>
-        <dl><div><dt>看程序做了什么</dt><dd>从目录选一个实验，点顶上的步骤按钮，停在某一次申请、写入或释放后。</dd></div>
-        <div><dt>看 Linux 做了什么</dt><dd>对照这一步前后的变化：虚拟内存映射有没有新增或合并、真正占用的物理内存（RSS）涨了多少、又触发了几次缺页。</dd></div>
-        <div><dt>拿原始记录核对</dt><dd>想找实据写进实验报告，直接点旁边的记录按钮，就能定位到对应的 <code>/proc/self/smaps</code> 快照行，或 <code>strace</code> 抓到的系统调用。</dd></div></dl>
+      <div class="home-primary-actions">
+        <a class="btn-link primary" href="/labs/3.2?replay=sequence">从第 1 站出发：3.2 连续三次 malloc →</a>
+        <a class="btn-link" href="/labs/focus">查看重点任务目录</a>
+      </div>
+      <section class="overview-guide learning-roadmap-section" aria-label="四步递进学习路线">
+        <h2>为什么是这四个实验？一条通关路线看懂虚拟内存</h2>
+        <p class="detail-copy">别被“3.2 / 3.3 / COW / THP”吓到——它们其实在接力回答同一个问题：<strong>C 程序要了一块内存后，Linux 到底什么时候、怎么给它配物理页？</strong>建议按顺序走完四站：</p>
+        <ol class="learning-roadmap">${roadmap.map(item => `
+          <li class="roadmap-card">
+            <span class="roadmap-step">${esc(item.step)}</span>
+            <h3>${esc(item.title)}</h3>
+            <p class="roadmap-q">${esc(item.question)}</p>
+            <p class="roadmap-learn">${esc(item.learn)}</p>
+            <a class="roadmap-link" href="${esc(item.href)}">${esc(item.cta)}</a>
+          </li>`).join('')}</ol>
       </section>
-      <p class="overview-foot">这里优先做透最容易混淆的虚拟内存实验；如果想按章节复习进程、同步或文件与设备，打开「完整课程目录」即可。页面里的数字全来自真实的系统运行记录，随时可以反复回放，也可以在环境就绪后重新采集并导出报告。</p>
+      <section class="overview-guide featured-pagemap" aria-label="openEuler 页表实测"></section>
+      <section class="overview-guide"><h2>每一站怎么玩？（三步上手）</h2>
+        <dl><div><dt>1. 先猜一猜，再偷看源码</dt><dd>每步顶部都有一个“本步先猜一猜”的小悬念；想知道程序刚跑了哪行 C 代码，点一下紧挨着的深色源码条就能展开对照。</dd></div>
+        <div><dt>2. 点一步，看 Linux 怎么接招</dt><dd>点顶部步骤圆圈前进或回退，亲眼看着虚拟映射（VMA）合并、物理驻留（RSS / PSS）、缺页次数和页表项（Present / PFN）跟着跳动。</dd></div>
+        <div><dt>3. 记下心得，一键出报告</dt><dd>在页底写下你的猜想、实测和解释，点导出就能自动拼成一份带真实采样和校验指纹的 HTML 实验报告。</dd></div></dl>
+      </section>
+      <p class="overview-foot">页面里每一个数字都来自 openEuler 与 Linux 真机/虚拟机实测，支持离线反复回放。想复习进程、线程、同步或文件系统实验，点左侧「完整课程目录」就能展开。</p>
     </article>`;
   showFeaturedPagemap($('.featured-pagemap'));
 }
@@ -309,7 +359,7 @@ export function renderTaskDirectory(id) {
 export async function showLab(id, preferredId) {
   document.body.classList.add('course-reading');
   const row = byId[id];
-  if (!row) { $('#content').innerHTML = '<h1>没有这个实验编号</h1><a href="/">回到实验台首页</a>'; return; }
+  if (!row) { $('#content').innerHTML = '<h1>没有这个实验编号</h1><a href="/">回到学习总览</a>'; return; }
   const [, title, pages, task, question] = row;
   document.title = id + ' ' + title + ' · VMObserve';
   const basic = Number(id[0]) < 3;
@@ -327,7 +377,7 @@ export async function showLab(id, preferredId) {
   );
 
   $('#content').innerHTML = `<div class="course-intro">
-    <div class="lab-breadcrumb"><a href="/">实验台首页</a><span>/</span><span>实验${'一二三四五六七'[Number(id[0]) - 1]}</span><span>/</span><strong>${id}</strong></div>
+    <div class="lab-breadcrumb"><a href="/">学习总览</a><span>/</span><span>实验${'一二三四五六七'[Number(id[0]) - 1]}</span><span>/</span><strong>${id}</strong></div>
     <small class="question-kicker">实验 ${id} · 指导书第 ${pages} 页</small>
     <h1>${title}</h1>
     <p>${task}</p>

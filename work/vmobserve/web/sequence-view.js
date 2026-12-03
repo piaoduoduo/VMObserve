@@ -1,4 +1,5 @@
 import { $, state, esc, kib, table, stepNavigation, stepControls, runTargetLabel, canCollect } from './ui.js';
+import { buildCodeTrace, renderCodeTracePanel, renderStepPrompt, renderStepTakeaway } from './code-trace.js';
 
 const BLOCK_SIZES = ['1 KiB', '256 KiB', '1 MiB'];
 const PHASES = ['申请前', '申请 1 KiB', '申请 256 KiB', '申请 1 MiB', '全部释放'];
@@ -303,7 +304,25 @@ function attachRssExercise(sample, regions) {
   });
 }
 
-function renderObservation(c, phase, exerciseHtml = '') {
+const STEP_PROMPTS = [
+  ['还没调任何 malloc 前，进程的堆顶停在哪里？', '点开下方深色 C 源码条确认起点，先记下堆顶地址，方便后面看堆到底有没有被撑大。'],
+  ['只申请 1 KiB 这么一点点内存，Linux 会扩堆 [heap]，还是单开一块匿名映射？', '点下方指针 p1 看它落进哪一行，顺手瞄一眼堆顶地址有没有往上挪。'],
+  ['胃口一下子涨到 256 KiB！glibc 还会从 [heap] 里切，还是直接改调 mmap？', '对比上一步的映射图：看看高地址那头是不是多了一块独立于 [heap] 的匿名地盘！'],
+  ['前面刚拿了 256 KiB，现在再来 1 MiB——Linux 会另起一行，还是把两段无缝拼在一起？', '盯紧图里的橙色边界线和去重算式：p2、p3 共住同一段映射，RSS 千万别算两遍！'],
+  ['三块全部 free 以后，它们对应的映射区间会一起从进程里消失吗？', '对比堆区 [heap] 和匿名 mmap 区间在 free 后的不同命运——小块留着复用，大块直接还给内核！'],
+  ['把程序重新跑一遍，三个指针地址全变了，刚才总结的三条规律还成立吗？', '核对下方三条硬核结论，也可以展开上方 C 源码再把五步走一遍。']
+];
+
+const STEP_TAKEAWAYS = [
+  ['程序还没申请内存时，堆顶已经有一个初始基准地址，旁边还有进程启动自带的参照映射。', '点下一步：调用 malloc(1 KiB) 后，这块小内存会住进哪里？'],
+  ['1 KiB 这么小的申请，glibc 优先通过 brk 向上扩堆（[heap]）来满足，不会大动干戈去调 mmap。', '点下一步：如果一下子要 256 KiB，glibc 还会继续扩堆吗？'],
+  ['256 KiB 超过了堆的分配阈值，glibc 改调 mmap 单独向内核要了一块高地址的私有匿名映射。', '点下一步：再来 1 MiB 大块，Linux 会另起一行，还是把它和 256 KiB 拼成一整段？'],
+  ['两次 mmap 得到的相邻且权限相同的匿名区域，会被 Linux 合并成同一段 VMA——所以 p2、p3 共用该段 RSS，绝不能算两遍！', '点下一步：把三块全部 free 后，堆里的 p1 和 mmap 的 p2、p3 命运一样吗？'],
+  ['free 后回收路径分道扬镳：mmap 大块直接 munmap 还给内核（映射消失），而堆区 [heap] 只还给分配器留着复用（映射还在）。', '点下一步：汇总五步实测地址与结论，试着再跑一次验证规律是否不变。'],
+  ['每次重新运行地址都会随机变化（ASLR），但“小块走堆、大块走 mmap、相邻匿名段合并、RSS 按段去重”这四条机制始终成立。', '准备好了吗？点下方按钮进入第 2 站（3.3 按需调页），看拿到地址后物理页何时才真正分配！']
+];
+
+function renderObservation(c, phase, exerciseHtml = '', codePanel = '') {
   const data = c.data, sample = data.samples[phase];
   const action = phase ? data.actions[phase - 1] : null;
   const join = phase === 3 ? joinEvidence(data) : null;
@@ -328,15 +347,19 @@ function renderObservation(c, phase, exerciseHtml = '') {
   </div>` : '';
   return `<section class="seq-panel" id="sequence-result" aria-labelledby="sequence-heading">
     <div class="demand-heading"><div class="phase-heading"><h2 id="sequence-heading">${PHASES[phase]}</h2><code>${esc(C_CODE[phase])}</code></div></div>
+    ${renderStepPrompt(...(STEP_PROMPTS[phase] || []))}
+    ${codePanel}
     <p class="phase-note">${esc(guideText(data, phase))}</p>
     ${pointerReadout(sample)}${mappingDiagram(data, phase, join)}${mappingLines(sample)}
     <p class="map-total">程序手中还有 <strong>${sample.count} 块</strong>。${phase === 0 ? '从下一步起，用返回指针找它所在的外框。' : `${phase === 4 ? '按旧地址范围查到' : '这些块共涉及'} <strong>${sample.related_vma_count} 段映射</strong>${phase === 4 ? `（合计 RSS ${kib(sample.related_rss_kib)}）` : ''}。`}</p>${formulaBar}
     <details class="secondary-fold"><summary>${join ? '为什么两个块落在同一段？' : 'Linux 怎么处理这一步？'}</summary>
       <p>${esc(explanation(data, phase, join))}</p><p>${esc(heapChange(data, phase))}</p>
       ${join?.third.kernelChooses ? `<p>为什么 p3 在 p2 ${join.low === 3 ? '前面' : '后面'}？第三次调用的第一个参数是 NULL，分配器请内核挑一块足够大的空地址范围。这一次内核选中了 p2 的${join.low === 3 ? '低' : '高'}地址一侧。再运行一次，可以用两个 mmap 的返回地址检查位置。</p>` : ''}</details>
-    <details class="secondary-fold"><summary>查看实测依据与原文</summary>
+    <details class="secondary-fold"><summary>${join ? '看 p2、p3 所在的映射行与系统调用记录' : '核对本步 smaps 映射行与系统调用记录'}</summary>
+      <p class="raw-guide">怎么查证：先点「定位 smaps 原行」核对地址区间和 Rss，再点「看系统调用原文」找本步的 <code>brk</code> / <code>mmap</code> / <code>munmap</code>${join ? '，或点「对照第三次申请前后」直看合并前后的区间变化' : ''}。</p>
       ${evidence}${phase ? `<p>按涉及的映射逐段相加，合计 RSS 为 <strong>${esc(sequenceRssEquation(sample, related))}</strong>。</p>` : '<p>采集程序额外保留了这份申请前快照，供后面几步对照。</p>'}${raw}</details>
     ${exerciseHtml}
+    ${renderStepTakeaway(...(STEP_TAKEAWAYS[phase] || []))}
     ${stepControls(phase, 6)}</section>`;
 }
 
@@ -425,15 +448,18 @@ function conclusionTakeaways(data) {
   </ol></div>`;
 }
 
-function renderComparison(c, readings) {
+function renderComparison(c, readings, codePanel = '') {
   return `<section class="seq-panel seq-comparison" id="sequence-result" aria-labelledby="sequence-heading">
     <div class="demand-heading"><h2 id="sequence-heading">整理结论</h2></div>
+    ${renderStepPrompt(...(STEP_PROMPTS[5] || []))}
+    ${codePanel}
     ${conclusionTakeaways(c.data)}
     <p>${canCollect(state.config) ? '点下方按钮采一组新指针，或在自己的 Linux 环境中运行。' : '展开下方的双终端步骤，在自己的 Linux 环境中采一组新指针。'}用新地址逐一核对「起点 ≤ 指针 &lt; 终点」。</p>
     ${addressTrial(c)}
     <details class="secondary-fold"><summary>对照示例的五步完整数据表</summary>${readings}</details>
     ${reproduction()}
     <p class="detail-copy">想换另一份历史记录检验判断？<a class="nav-link" href="/#${new URLSearchParams({ run: state.id, topic: 'evidence' })}">去原始证据查看或切换记录 →</a></p>
+    ${renderStepTakeaway(...(STEP_TAKEAWAYS[5] || []))}
     ${stepControls(5, 6, '<a class="btn-link primary" href="/labs/3.3?replay=demand512">继续 3.3 · 第一次写入 →</a>')}</section>`;
 }
 
@@ -467,19 +493,20 @@ export function renderSequence() {
   const sample = state.phase < 5 ? data?.samples?.[state.phase] : null;
   const regions = c.validation?.status === 'passed' ? exerciseRegions(sample) : [];
   const exerciseHtml = regions.length ? renderRssExercise(sample, regions) : '';
+  const codePanel = renderCodeTracePanel(buildCodeTrace('sequence', state.phase, { allocations: data?.allocations }));
   if (state.phase === 5) {
-    step = renderComparison(c, data ? comparisonReadings(data) : unavailableReading(c, cases));
+    step = renderComparison(c, data ? comparisonReadings(data) : unavailableReading(c, cases), codePanel);
   } else if (data) {
-    step = renderObservation(c, state.phase, exerciseHtml);
+    step = renderObservation(c, state.phase, exerciseHtml, codePanel);
   } else {
     step = `<section class="seq-panel" id="sequence-result" aria-labelledby="sequence-heading">
       <div class="phase-heading"><h2 id="sequence-heading">${PHASES[state.phase]}</h2><code>${esc(C_CODE[state.phase])}</code></div>
-      ${unavailableReading(c, cases)}${stepControls(state.phase, 6)}</section>`;
+      ${codePanel}${unavailableReading(c, cases)}${stepControls(state.phase, 6)}</section>`;
   }
   content.innerHTML = `<section class="malloc-lesson seq-reading sequence-tutorial">
-    <header class="focus-intro"><small class="question-kicker">实验 3.2</small>
+    <header class="focus-intro"><small class="question-kicker">实验 3.2 · 虚拟地址与映射合并</small>
       <h1>连续三次 malloc，内存去了哪里？</h1>
-      <p>程序依次申请 1 KiB、256 KiB 和 1 MiB，再逐块释放。我们跟着三个返回指针，看它们在 Linux 的映射表里落在哪里。</p>
+      <p>程序一口气依次申请 1 KiB、256 KiB 和 1 MiB，再全部释放。跟着步骤点下去，随时点开折叠 C 源码对照，看 Linux 怎么给三块内存“分地盘”又怎么合并！</p>
       ${state.phase === 0 ? `<h2>实验目标</h2><ol class="sequence-questions">${GOALS.map(q => `<li>${q}</li>`).join('')}</ol>` : ''}</header>
     ${stepNavigation(titles, state.phase)}
     ${step}

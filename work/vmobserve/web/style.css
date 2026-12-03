@@ -2070,3 +2070,399 @@ body:has(.sequence-tutorial, .focused-lesson) :is(#toggle-runs, .rail-footer, .d
   .pte-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .cow-pfn-grid { grid-template-columns: 1fr; }
 }
+
+/* 教师评审整改：首页四步递进路线、同屏 C 源码步进高亮、白纸视角悬念卡片、COW 视角胶囊 */
+.home-primary-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 18px;
+}
+.learning-roadmap {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.roadmap-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-top: 3px solid var(--accent);
+  border-radius: 10px;
+  background: var(--surface);
+}
+.roadmap-step {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--accent);
+  letter-spacing: .02em;
+}
+.roadmap-card h3 {
+  margin: 0;
+  font-size: 15.5px;
+  color: var(--ink);
+}
+.roadmap-q {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.62;
+  color: var(--ink-secondary);
+}
+.roadmap-learn {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+.roadmap-link {
+  margin-top: auto;
+  padding-top: 6px;
+  font-size: 13.5px;
+  font-weight: 650;
+  color: var(--accent);
+  text-decoration: none;
+}
+.roadmap-link:hover { text-decoration: underline; }
+
+/* 可折叠 C 源码步进高亮卡片（收起时展示本步代码行预览，展开看完整上下文） */
+.code-trace-panel {
+  margin: 10px 0 14px;
+  border: 1px solid #334155;
+  border-radius: 10px;
+  background: #0f172a;
+  color: #e2e8f0;
+  overflow: hidden;
+}
+.code-trace-summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 14px;
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+  font-size: 13px;
+}
+.code-trace-summary::-webkit-details-marker { display: none; }
+.code-trace-summary:hover { background: rgba(148, 163, 184, .1); }
+.code-trace-badge {
+  flex: none;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(249, 115, 22, .22);
+  border: 1px solid rgba(251, 146, 60, .45);
+  color: #fdba74;
+  font-size: 11.5px;
+  font-weight: 700;
+}
+.code-trace-current-preview {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+}
+.code-trace-current-preview strong {
+  flex: none;
+  color: #fbbf24;
+  font-size: 12px;
+}
+.code-trace-current-preview code {
+  background: transparent;
+  color: #f8fafc;
+  padding: 0;
+  font-size: 12.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.code-trace-toggle {
+  flex: none;
+  font-size: 12px;
+  color: #93c5fd;
+  font-weight: 600;
+}
+.code-trace-panel[open] .code-trace-toggle { color: #cbd5e1; }
+.code-trace-toggle::after {
+  content: " ▾";
+  display: inline-block;
+  transition: transform .16s ease;
+}
+.code-trace-panel[open] .code-trace-toggle::after { transform: rotate(180deg); }
+.code-trace-body {
+  padding: 10px 14px 14px;
+  border-top: 1px solid rgba(148, 163, 184, .2);
+}
+.code-trace-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  margin-bottom: 8px;
+}
+.code-trace-head strong { font-size: 12.5px; color: #cbd5e1; }
+.code-trace-legend {
+  display: flex;
+  gap: 8px;
+  font-size: 11px;
+}
+.code-trace-legend .leg-done { color: #86efac; }
+.code-trace-legend .leg-cur { color: #fbbf24; font-weight: 700; }
+.code-trace-legend .leg-next { color: #94a3b8; }
+
+.code-trace-lines {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 2px;
+  overflow-x: auto;
+}
+.trace-line {
+  display: grid;
+  grid-template-columns: 1.8em minmax(0, 1fr);
+  align-items: baseline;
+  gap: 8px;
+  padding: 4px 8px;
+  border-left: 3px solid transparent;
+  border-radius: 6px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.trace-line .code-ln {
+  min-width: 0;
+  color: #64748b;
+  text-align: right;
+  user-select: none;
+  font-variant-numeric: tabular-nums;
+}
+.trace-line .code-src {
+  background: transparent;
+  color: inherit;
+  padding: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: inherit;
+}
+.trace-line.is-done {
+  border-left-color: #22c55e;
+  background: rgba(34, 197, 94, .1);
+  color: #bbf7d0;
+}
+.trace-line.is-current {
+  border-left-color: #f97316;
+  background: rgba(249, 115, 22, .22);
+  color: #fff7ed;
+  font-weight: 600;
+}
+.trace-line.is-current .code-ln { color: #fdba74; font-weight: 700; }
+.trace-line.is-upcoming { color: #94a3b8; opacity: .78; }
+.code-runtime {
+  grid-column: 2;
+  display: inline-block;
+  margin-top: 2px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: rgba(251, 191, 36, .18);
+  color: #fde68a;
+  font-size: 11px;
+  width: fit-content;
+}
+.code-trace-caption {
+  margin: 10px 0 0;
+  padding-top: 8px;
+  border-top: 1px solid rgba(148, 163, 184, .22);
+  font-size: 12.5px;
+  line-height: 1.58;
+  color: #cbd5e1;
+}
+
+/* 白纸视角：本步先猜一猜悬念提示卡 */
+.step-curiosity {
+  margin: 10px 0 14px;
+  padding: 11px 14px;
+  border: 1px solid #bfdbfe;
+  border-left: 4px solid var(--accent);
+  border-radius: 9px;
+  background: var(--accent-soft);
+}
+.curiosity-tag {
+  display: inline-block;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--accent-hover);
+  margin-bottom: 3px;
+}
+.curiosity-question {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 650;
+  color: var(--ink);
+  line-height: 1.55;
+}
+.curiosity-watch {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--ink-secondary);
+  line-height: 1.55;
+}
+
+/* COW 读图三元状态胶囊 */
+.cow-context-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  margin: 8px 0 10px;
+}
+.ctx-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 650;
+  border: 1px solid var(--line-strong);
+  background: var(--surface-soft);
+  color: var(--ink-secondary);
+}
+.ctx-pill.is-role { background: var(--accent-soft); border-color: #93c5fd; color: var(--accent-hover); }
+.ctx-pill.is-stage { background: var(--heap-bg); border-color: var(--heap-border); color: var(--heap-ink); }
+.ctx-pill.is-scope { background: var(--mmap-bg); border-color: var(--mmap-border); color: var(--mmap-ink); }
+
+@media (max-width: 760px) {
+  .learning-roadmap { grid-template-columns: 1fr; }
+  .code-trace-summary { flex-wrap: wrap; gap: 6px 8px; }
+  .code-trace-current-preview { flex-basis: 100%; order: 3; }
+  .code-trace-toggle { margin-left: auto; }
+}
+
+/* 本步小结与下一步衔接卡 */
+.step-takeaway {
+  margin: 14px 0 8px;
+  padding: 11px 14px;
+  border: 1px solid #bbf7d0;
+  border-left: 4px solid #16a34a;
+  border-radius: 9px;
+  background: #f0fdf4;
+}
+.takeaway-tag {
+  display: inline-block;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #15803d;
+  margin-bottom: 3px;
+}
+.takeaway-summary {
+  margin: 0;
+  font-size: 13.8px;
+  color: var(--ink);
+  line-height: 1.58;
+}
+.takeaway-next {
+  margin: 5px 0 0;
+  font-size: 13px;
+  font-weight: 650;
+  color: #166534;
+  line-height: 1.55;
+}
+
+/* 原始记录 1 行查证导读 */
+.raw-guide {
+  margin: 4px 0 10px;
+  padding: 8px 11px;
+  border-radius: 7px;
+  background: var(--surface-soft);
+  border-left: 3px solid var(--accent);
+  font-size: 13px;
+  line-height: 1.58;
+  color: var(--ink-secondary);
+}
+
+/* 3.3 挑一页跨步骤跟踪交互卡 */
+.page-tracker {
+  margin: 12px 0 14px;
+  padding: 13px 15px;
+  border: 1px solid #c7d2fe;
+  border-radius: 10px;
+  background: #f8fafc;
+}
+.tracker-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: 10px;
+}
+.tracker-head strong { font-size: 14px; color: var(--ink); }
+.tracker-sub { font-size: 12.5px; color: var(--muted); }
+.tracker-picks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.tracker-pick {
+  padding: 4px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink-secondary);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.tracker-pick[aria-pressed="true"] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+.tracker-selected-info {
+  margin: 0 0 8px;
+  font-size: 13px;
+  color: var(--ink-secondary);
+}
+.tracker-timeline {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+.tracker-stage {
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.tracker-stage.is-present {
+  border-color: var(--heap-border);
+  background: var(--heap-bg);
+}
+.tracker-stage.is-absent {
+  border-color: #cbd5e1;
+  background: #f1f5f9;
+}
+.tracker-stage.is-now {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+.tracker-stage-name {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--ink-secondary);
+}
+.tracker-stage-state {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+@media (max-width: 720px) {
+  .tracker-timeline { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
