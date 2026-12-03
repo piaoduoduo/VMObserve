@@ -2457,6 +2457,10 @@ body:has(.sequence-tutorial, .focused-lesson) :is(#toggle-runs, .rail-footer, .d
   font-weight: 700;
   color: var(--ink-secondary);
 }
+.tracker-stage-write {
+  font-size: 11.5px;
+  color: var(--ink-secondary);
+}
 .tracker-stage-state {
   font-size: 12px;
   font-variant-numeric: tabular-nums;

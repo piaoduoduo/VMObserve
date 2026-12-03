@@ -83,49 +83,49 @@ export function buildCodeTrace(experiment, stepKey, runtime = {}) {
       ? [
         '/* 3.3 受控对照：512 MiB 对齐映射 + THP 开关 */',
         procLine,
-        'p = mmap(NULL, 512*MiB, RW, PRIVATE|ANON, -1, 0);',
+        '/* mmap 保留区，再用 mprotect 开放对齐后的 512 MiB 区间 p */',
         `madvise(p, 512*MiB, ${adviceName});`,
-        '/* 写 A 段：前 1/4（共 32768 页，每 4 KiB 写 1 字节） */',
+        '/* 写 A 段：前 1/4（32,768 个位置，每隔 4 KiB 写 1 字节） */',
         'for (i = 0; i < N/4; ++i) p[i * 4096] = \'A\';',
         '/* 写 B 段：累计写到 1/2 */',
         'for (; i < N/2; ++i)      p[i * 4096] = \'B\';',
         '/* 写 C 段：写完剩余 1/2 */',
         'for (; i < N; ++i)        p[i * 4096] = \'C\';',
-        'munmap(p, 512*MiB);'
+        'munmap(reservation, reserved_bytes);'
       ]
       : [
         '/* 课内 3.3：申请 512 MiB 后按 4 KiB 分三段写入 */',
         '/* ① 申请前：先拍一次基准快照 */',
         'unsigned char *p = malloc(512UL * 1024 * 1024);',
-        '/* ③ 写 A 段：前 1/4（32768 个页首字节） */',
+        '/* ③ 写 A 段：前 1/4（32,768 个位置） */',
         'for (i = 0; i < N/4; ++i) p[i * 4096] = \'A\';',
-        '/* ④ 写 B 段：累计写到 1/2（65536 个页首） */',
+        '/* ④ 写 B 段：累计写到 1/2（65,536 个位置） */',
         'for (; i < N/2; ++i)      p[i * 4096] = \'B\';',
-        '/* ⑤ 写 C 段：写完整块 512 MiB */',
+        '/* ⑤ 写 C 段：写完剩余位置 */',
         'for (; i < N; ++i)        p[i * 4096] = \'C\';',
         'free(p);'
       ];
     const phase = String(stepKey || 'before_alloc');
     const cMap = controlled
       ? {
-        before_alloc: { done: [2], cur: [2], cap: '进程刚就位并设好大页总开关，512 MiB 还没影子。' },
-        allocated: { done: [2], cur: [3, 4], cap: '一口气圈出 512 MiB 虚拟地盘并贴上 madvise 标签，但一字节都还没写！' },
-        write_quarter: { done: [2, 3, 4], cur: [5, 6], cap: '每隔 4 KiB 敲 1 字节，写完前 1/4（128 MiB），缺页机制正式开工！' },
-        write_half: { done: [2, 3, 4, 5, 6], cur: [7, 8], cap: '继续推进到 B 段，累计踩实 256 MiB。' },
-        write_all: { done: [2, 3, 4, 5, 6, 7, 8], cur: [9, 10], cap: '收官写入 C 段，512 MiB 全部翻牌入住物理内存。' },
-        freed: { done: [2, 3, 4, 5, 6, 7, 8, 9, 10], cur: [11], cap: '调用 munmap 退租，512 MiB 映射从 smaps 里干脆利落地撤掉。' }
+        before_alloc: { done: [2], cur: [2], cap: '按配置设置进程级 THP 开关，然后记录申请前的基准。' },
+        allocated: { done: [2], cur: [3, 4], cap: '开放对齐后的 512 MiB 匿名区间，设置 madvise 建议并采样。' },
+        write_quarter: { done: [2, 3, 4], cur: [5, 6], cap: '以 4 KiB 为步长写入前 ¼ 区间，采样目标映射的 RSS 和匿名大页。' },
+        write_half: { done: [2, 3, 4, 5, 6], cur: [7, 8], cap: '继续写 B 段，累计覆盖区间的前一半。' },
+        write_all: { done: [2, 3, 4, 5, 6, 7, 8], cur: [9, 10], cap: '写完 C 段的预定位置，实际驻留量见本步映射读数。' },
+        freed: { done: [2, 3, 4, 5, 6, 7, 8, 9, 10], cur: [11], cap: '调用 munmap 释放整个保留区，随后用原地址核对映射。' }
       }
       : {
-        before_alloc: { done: [], cur: [2], cap: '还没调用 malloc，先给进程拍一张“空手出发”的基准照。' },
-        allocated: { done: [2], cur: [3], cap: '刚向系统要到 512 MiB 虚拟地址，但里面一字节都还没写，看看内存条动没动！' },
-        write_quarter: { done: [2, 3], cur: [4, 5], cap: '往 A 段（前 1/4）每隔 4 KiB 写入一个 \'A\'，首次触碰才真正唤醒按需调页。' },
-        write_half: { done: [2, 3, 4, 5], cur: [6, 7], cap: '接着往 B 段写 \'B\'，累计写满一半（256 MiB），物理页跟着同步翻倍。' },
-        write_all: { done: [2, 3, 4, 5, 6, 7], cur: [8, 9], cap: '把剩下的 C 段全部写上 \'C\'，131,072 张 4 KiB 物理页全部落位。' },
-        freed: { done: [2, 3, 4, 5, 6, 7, 8, 9], cur: [10], cap: '调用 free 归还 512 MiB 超大块，glibc 直接通过 munmap 还给内核。' }
+        before_alloc: { done: [], cur: [2], cap: '在调用 malloc 之前记录基准快照。' },
+        allocated: { done: [2], cur: [3], cap: '调用 malloc 取得 512 MiB 区间，在 A/B/C 写入之前采样。' },
+        write_quarter: { done: [2, 3], cur: [4, 5], cap: '往 A 段（前 1/4）每隔 4 KiB 写入一个 \'A\'，在本轮写入结束后采样。' },
+        write_half: { done: [2, 3, 4, 5], cur: [6, 7], cap: '继续写 B 段，累计覆盖区间的前一半。' },
+        write_all: { done: [2, 3, 4, 5, 6, 7], cur: [8, 9], cap: '累计写过 131,072 个按步长访问的位置，实际驻留量见本步映射读数。' },
+        freed: { done: [2, 3, 4, 5, 6, 7, 8, 9], cur: [10], cap: '调用 free 释放块，随后用原地址核对映射。' }
       };
     const spec = cMap[phase] || cMap.before_alloc;
     return {
-      title: controlled ? '对应 C 源码（group3_demand.c 对照模式）' : '对应 C 源码（lab3_3/demand.c 核心）',
+      title: `C 代码摘要（group3_demand.c · ${controlled ? '透明大页对照' : '按需调页'}）`,
       caption: spec.cap,
       lines: markLines(raw, spec.done, spec.cur)
     };
