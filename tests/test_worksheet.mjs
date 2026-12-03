@@ -92,6 +92,29 @@ test('worksheet preserves phase, isolates attempts and offers explicit legacy re
     assert.match(element('#worksheet-evidence').href, /step=2/);
     element('#save-record').listeners.click();
     assert.equal(JSON.parse(store.get(key)).records.at(-1).evidence.course_code, 'student');
+
+    const failedRuns = [{
+      id: 'external--rewrite', run_id: '20261203T113944.568417Z', distribution: 'Ubuntu 24.04.4 LTS',
+      status: 'failed', student_contract: true, suites: ['course']
+    }];
+    const failedReport = {
+      ...report, run_id: '20261203T113944.568417Z', status: 'failed',
+      student_contract: {
+        status: 'failed',
+        checks: [
+          {check: 'empty_stage', status: 'failed', returned: 1, limit: 1, memory_ok: false, offset: 0, actual_byte: 7, expected_byte: 54},
+          {check: 'different_stride', status: 'failed', returned: 5, limit: 5, memory_ok: false, offset: 4096, actual_byte: 7, expected_byte: 165}
+        ]
+      }
+    };
+    globalThis.fetch = async path => Response.json(path === '/api/runs' ? failedRuns
+      : path.startsWith('/api/report?id=external--rewrite') ? failedReport
+      : path.startsWith('/api/report?') ? report : {original_ps: null});
+    await open(16384, 'write_quarter');
+    element('#student-run').value = 'external--rewrite';
+    await element('#student-run').listeners.change();
+    assert.match(element('#student-result').innerHTML, /54（0x36）是判题器为前阶段已写前缀留下的保护标记/);
+    assert.match(element('#student-result').innerHTML, /165（0xA5）是未写入区域的保护填充值/);
   } finally {
     for (const [name, value] of Object.entries(globals)) {
       if (value === undefined) delete globalThis[name];

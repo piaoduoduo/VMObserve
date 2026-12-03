@@ -83,6 +83,10 @@ class Workbench:
         self.external_runs = {}
         for folder in run_dirs:
             folder = Path(folder).resolve()
+            if not folder.exists():
+                raise ValueError(f"外部运行目录不存在：{folder}")
+            if not folder.is_dir():
+                raise ValueError(f"不是有效的运行目录：{folder}")
             if not safe_child(folder, "report.json").is_file():
                 raise ValueError(f"运行目录中没有 report.json：{folder}")
             if self.external_runs.setdefault(folder.name, folder) != folder:

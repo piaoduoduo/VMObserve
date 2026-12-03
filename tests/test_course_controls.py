@@ -12,7 +12,7 @@ from vmobserve.runner import parser, plan_cases
 from vmobserve.server import experiment_args, Workbench
 from vmobserve.diagnosis import diagnose
 import test_allocator
-from vmobserve.student import CONDITIONS, CONTRACT_CASES, CONTRACT_LOG, compare_student_runs, contract_checks
+from vmobserve.student import CONDITIONS, CONTRACT_CASES, CONTRACT_LOG, compare_student_runs, contract_checks, contract_mismatch_hint, verify_student_run
 from vmobserve.replay import replay_student_contract
 from vmobserve.allocator import parse_allocator, validate_allocator
 
@@ -121,6 +121,20 @@ class ControlsTests(unittest.TestCase):
         self.assertTrue(result["same_sources"])
         self.assertFalse(result["same_run"])
         self.assertTrue(compare_student_runs(first, first)["same_run"])
+
+    def test_student_mismatch_hints_and_run_errors_are_explicit(self):
+        self.assertIn("165 (0xA5)", contract_mismatch_hint({"memory_ok": False, "actual_byte": 165, "expected_byte": 7}))
+        self.assertIn("54 (0x36)", contract_mismatch_hint({"memory_ok": False, "actual_byte": 7, "expected_byte": 54}))
+        self.assertIn("越界", contract_mismatch_hint({"memory_ok": False, "actual_byte": 7, "expected_byte": 165}))
+        self.assertEqual(contract_mismatch_hint({"memory_ok": True, "actual_byte": 0, "expected_byte": 0}), "")
+        with tempfile.TemporaryDirectory() as tmp:
+            missing = Path(tmp) / "no-such-run"
+            with self.assertRaisesRegex(ValueError, "does not exist"):
+                verify_student_run(missing)
+            empty = Path(tmp) / "empty"
+            empty.mkdir()
+            with self.assertRaisesRegex(ValueError, "report.json not found"):
+                verify_student_run(empty)
 
     def test_public_plans_and_commands(self):
         for mode, count in (("demand512", 1), ("stack", 3), ("lesson-cow", 1), ("lesson-thp", 2), ("policy", 2)):

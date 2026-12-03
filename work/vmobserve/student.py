@@ -55,16 +55,44 @@ def grade_contract(folder, compiler, timeout):
             "checks": checks, "evidence": CONTRACT_LOG}
 
 
+def contract_mismatch_hint(check):
+    """Explain grading buffer sentinel bytes for first-time C students."""
+    if check.get("memory_ok"):
+        return ""
+    actual = check.get("actual_byte")
+    expected = check.get("expected_byte")
+    if actual == 165 and expected == 7:
+        return "165 (0xA5) 是判题缓冲区的未写入初始值，说明该位置尚未写入 7（请检查循环范围与 i * page_bytes 步长）。"
+    if expected == 54:
+        return "54 (0x36) 是判题器为前阶段已写前缀留下的保护标记，说明循环重写了已有前缀（应从 written 开始，不要从 0 开始）。"
+    if expected == 165 and actual != 165:
+        return "165 (0xA5) 是未写入区域的保护填充值，说明发生了越界写入或步长错误（仅应写 [written, limit) 内的 i * page_bytes）。"
+    return ""
+
+
 def verify_student_run(folder):
     from .replay import load_run, safe_child
 
     folder = folder.resolve()
+    if not folder.exists():
+        raise ValueError(f"student run directory does not exist: {folder}")
+    if not folder.is_dir():
+        raise ValueError(f"student run path is not a directory: {folder}")
+    if not safe_child(folder, "report.json").is_file():
+        raise ValueError(f"report.json not found in student run directory: {folder}")
     report = load_run(folder)
-    if (report["data_origin"] != "real_execution" or report["integrity"]["status"] != "verified"
-            or report["status"] != "completed"):
-        raise ValueError("student run is incomplete or has unverified origin or artifacts")
+    if report["data_origin"] != "real_execution":
+        raise ValueError("student run does not come from a real Linux execution")
+    if report["integrity"]["status"] != "verified":
+        errors = report["integrity"].get("errors") or [report["integrity"]["status"]]
+        raise ValueError(f"student run integrity check failed: {errors[0]}")
     if not report.get("student_contract"):
         raise ValueError("this run predates stage-based student grading")
+    grade = report["student_contract"]
+    if grade["status"] != "passed":
+        raise ValueError(f"student contract checks did not pass (status={grade['status']})")
+    if report["status"] != "completed":
+        raise ValueError(f"student run did not complete cleanly (status={report['status']})")
     if any(type(case["parameters"].get("repeat")) is not int or
            not 1 <= case["parameters"]["repeat"] <= 5 for case in report["cases"]):
         raise ValueError("student repeat count is outside the supported range")
@@ -73,9 +101,6 @@ def verify_student_run(folder):
         raise ValueError("student source, grader or measurement probe is missing")
     if CONTRACT_LOG not in report["artifacts"]:
         raise ValueError("student contract evidence is missing")
-    grade = report["student_contract"]
-    if grade["status"] != "passed":
-        raise ValueError("student contract checks did not pass")
     checks = grade["checks"]
     cases = report["cases"]
     if not cases or any(case["suite"] != "course" or case["parameters"].get("course_code") != "student"

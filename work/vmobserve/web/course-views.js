@@ -553,9 +553,9 @@ function demandStepReadings(sample, previous) {
   return rows;
 }
 
-let trackedDemandPageIndex = null;
+const trackedDemandPages = new Map();
 
-function renderDemandPageTracker(samples, activePhase) {
+function renderDemandPageTrackerBody(samples, activePhase, trackKey) {
   const phaseSamples = [
     ['allocated', '申请后'],
     ['write_quarter', '写到 ¼'],
@@ -574,11 +574,12 @@ function renderDemandPageTracker(samples, activePhase) {
 
   const matchPage = (entries, page) => entries.find(entry =>
     entry.page_index === page.page_index && entry.address === page.address);
-  const savedPage = baseEntries.find(entry => entry.page_index === trackedDemandPageIndex);
+  const savedIndex = trackedDemandPages.get(trackKey);
+  const savedPage = baseEntries.find(entry => entry.page_index === savedIndex);
   const selected = savedPage || baseEntries.find(entry => !entry.present && phaseSamples.some(({ entries }) =>
     matchPage(entries, entry)?.present
   )) || baseEntries[0];
-  trackedDemandPageIndex = selected.page_index;
+  trackedDemandPages.set(trackKey, selected.page_index);
 
   const pageLabel = entry => {
     const fallback = `第 ${entry.page_index} 页`;
@@ -604,8 +605,7 @@ function renderDemandPageTracker(samples, activePhase) {
     </div>`;
   }).join('');
 
-  return `<section class="page-tracker" id="demand-page-tracker" aria-label="选一页跟踪按需调页">
-    <div class="tracker-head">
+  return `<div class="tracker-head">
       <strong>跟踪同一虚拟页的驻留状态</strong>
       <span class="tracker-sub">选择一个抽样页，对照累计写入范围与同一虚拟地址在四个阶段的 Present 位。</span>
     </div>
@@ -613,8 +613,13 @@ function renderDemandPageTracker(samples, activePhase) {
       ${baseEntries.map(entry => `<button type="button" class="tracker-pick" data-track-page="${esc(entry.page_index)}" aria-pressed="${entry === selected}">${esc(pageLabel(entry))}</button>`).join('')}
     </div>
     <p class="tracker-selected-info">当前抽样页 <strong>${esc(pageLabel(selected))}</strong>（虚拟地址 <code>${esc(formatHex(selected.vaddr))}</code>）</p>
-    <div class="tracker-timeline">${timelineHtml}</div>
-  </section>`;
+    <div class="tracker-timeline">${timelineHtml}</div>`;
+}
+
+function renderDemandPageTracker(samples, activePhase, trackKey) {
+  const body = renderDemandPageTrackerBody(samples, activePhase, trackKey);
+  if (!body) return '';
+  return `<section class="page-tracker" id="demand-page-tracker" aria-label="选一页跟踪按需调页">${body}</section>`;
 }
 
 function demandStepTakeaway(sample, previous, tracksPages) {
@@ -702,7 +707,8 @@ function renderMemorySteps(c, cases) {
   const runHint = demand
     ? `将在${targetEnv}实跑 1 次 512 MiB 按需调页（约数秒至十余秒）；如果一直停在这一步，跑完会自动切到新记录并与本次对照`
     : `将在${targetEnv}实跑 1 轮各栈限额递归实验（约数秒）；如果一直停在这一步，跑完会自动切到新记录并保留当前限额对照`;
-  const pageTrackerHtml = demand && !controlled ? renderDemandPageTracker(samples, sample?.phase || '') : '';
+  const trackKey = `${state.id || ''}::${c.id}`;
+  const pageTrackerHtml = demand && !controlled ? renderDemandPageTracker(samples, sample?.phase || '', trackKey) : '';
   const demandPrompts = {
     before_alloc: ['申请 512 MiB 前，目标映射存在吗？', '展开 C 代码摘要，找到申请前的采样点。'],
     allocated: ['刚申请后，指针所在映射有多少内存驻留？', pageTrackerHtml ? '对比映射大小与 RSS，再看看各抽样页的 Present 是否一致。' : '对比映射大小与 RSS，再核对匿名大页读数。'],
@@ -764,12 +770,13 @@ function renderMemorySteps(c, cases) {
     ${demand && (controlled || last) ? demandPolicyPanel(c, sample, rounds, practice) : ''}
     </section>`;
   if (pageTrackerHtml) {
-    $('#demand-page-tracker')?.addEventListener('click', event => {
+    const trackerHost = $('#demand-page-tracker');
+    trackerHost?.addEventListener('click', event => {
       const btn = event.target.closest('[data-track-page]');
       if (!btn) return;
-      trackedDemandPageIndex = Number(btn.dataset.trackPage);
-      renderMemorySteps(c, cases);
-      $('#demand-page-tracker [aria-pressed="true"]')?.focus({ preventScroll: true });
+      trackedDemandPages.set(trackKey, Number(btn.dataset.trackPage));
+      trackerHost.innerHTML = renderDemandPageTrackerBody(samples, sample?.phase || '', trackKey);
+      trackerHost.querySelector?.('[aria-pressed="true"]')?.focus?.({ preventScroll: true });
     });
   }
   if (controlled) {

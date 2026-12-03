@@ -305,22 +305,68 @@ function attachRssExercise(sample, regions) {
 }
 
 const STEP_PROMPTS = [
-  ['还没调任何 malloc 前，进程的堆顶停在哪里？', '点开下方深色 C 源码条确认起点，先记下堆顶地址，方便后面看堆到底有没有被撑大。'],
-  ['只申请 1 KiB 这么一点点内存，Linux 会扩堆 [heap]，还是单开一块匿名映射？', '点下方指针 p1 看它落进哪一行，顺手瞄一眼堆顶地址有没有往上挪。'],
-  ['胃口一下子涨到 256 KiB！glibc 还会从 [heap] 里切，还是直接改调 mmap？', '对比上一步的映射图：看看高地址那头是不是多了一块独立于 [heap] 的匿名地盘！'],
-  ['前面刚拿了 256 KiB，现在再来 1 MiB——Linux 会另起一行，还是把两段无缝拼在一起？', '盯紧图里的橙色边界线和去重算式：p2、p3 共住同一段映射，RSS 千万别算两遍！'],
-  ['三块全部 free 以后，它们对应的映射区间会一起从进程里消失吗？', '对比堆区 [heap] 和匿名 mmap 区间在 free 后的不同命运——小块留着复用，大块直接还给内核！'],
-  ['把程序重新跑一遍，三个指针地址全变了，刚才总结的三条规律还成立吗？', '核对下方三条硬核结论，也可以展开上方 C 源码再把五步走一遍。']
+  ['还没调任何 malloc 前，进程的堆顶停在哪里？', '点开下方深色 C 源码条确认起点，先记下堆顶地址，方便后面对照堆有没有变化。'],
+  ['只申请 1 KiB 内存，返回指针会落在 [heap] 还是独立匿名映射？', '点下方指针 p1 看它落进哪一行，再结合系统调用原文核对是否触发了 brk。'],
+  ['接着申请 256 KiB，分配器会继续用 [heap]，还是改调 mmap？', '对比上一步的映射图和系统调用记录，看高地址一侧有没有出现新的匿名映射。'],
+  ['再申请 1 MiB 后，Linux 会单列一行，还是把相邻的匿名映射合并？', '分别点 p2 和 p3 核对它们落在哪一段映射，再按映射段去重核对 RSS 算式。'],
+  ['三块全部 free 以后，它们对应的映射区间会一起从进程里消失吗？', '用旧地址逐一查这一步的映射表，对照系统调用里的 munmap 记录。'],
+  ['重新运行一次，三个指针地址会随 ASLR 变化——怎样核对新结果的归属与 RSS？', '对照下方基于本轮实测整理的三条结论，再按“起点 ≤ 指针 < 终点”核对新记录。']
 ];
 
-const STEP_TAKEAWAYS = [
-  ['程序还没申请内存时，堆顶已经有一个初始基准地址，旁边还有进程启动自带的参照映射。', '点下一步：调用 malloc(1 KiB) 后，这块小内存会住进哪里？'],
-  ['1 KiB 这么小的申请，glibc 优先通过 brk 向上扩堆（[heap]）来满足，不会大动干戈去调 mmap。', '点下一步：如果一下子要 256 KiB，glibc 还会继续扩堆吗？'],
-  ['256 KiB 超过了堆的分配阈值，glibc 改调 mmap 单独向内核要了一块高地址的私有匿名映射。', '点下一步：再来 1 MiB 大块，Linux 会另起一行，还是把它和 256 KiB 拼成一整段？'],
-  ['两次 mmap 得到的相邻且权限相同的匿名区域，会被 Linux 合并成同一段 VMA——所以 p2、p3 共用该段 RSS，绝不能算两遍！', '点下一步：把三块全部 free 后，堆里的 p1 和 mmap 的 p2、p3 命运一样吗？'],
-  ['free 后回收路径分道扬镳：mmap 大块直接 munmap 还给内核（映射消失），而堆区 [heap] 只还给分配器留着复用（映射还在）。', '点下一步：汇总五步实测地址与结论，试着再跑一次验证规律是否不变。'],
-  ['每次重新运行地址都会随机变化（ASLR），但“小块走堆、大块走 mmap、相邻匿名段合并、RSS 按段去重”这四条机制始终成立。', '准备好了吗？点下方按钮进入第 2 站（3.3 按需调页），看拿到地址后物理页何时才真正分配！']
-];
+function sequenceStepTakeaway(data, phase, join, sample, related) {
+  if (phase === 0) {
+    return renderStepTakeaway(
+      `申请前堆顶位于 ${ptr(sample.program_break)}，已保存初始映射作为后续对照起点。`,
+      '点下一步：调用 malloc(1 KiB)，看第一块内存落在哪一段映射。'
+    );
+  }
+  if (phase === 1 || phase === 2) {
+    const action = data.actions?.[phase - 1];
+    const block = sample.blocks?.[phase - 1];
+    const target = block?.mapping ? regionName(block.mapping) : '未查到覆盖映射';
+    const srcText = action?.allocation_source === 'new_brk_range'
+      ? '本步捕获到 brk 扩堆调用'
+      : action?.allocation_source === 'new_mmap_range'
+        ? '本步捕获到新的匿名 mmap 调用'
+        : action?.allocation_source === 'no_memory_syscall'
+          ? '本步未触发新的 brk/mmap 调用（复用已有映射空间）'
+          : '请结合下方系统调用原文核对来源';
+    const nextHook = phase === 1
+      ? '点下一步：申请 256 KiB，观察返回地址是否仍在同一段映射。'
+      : '点下一步：再申请 1 MiB，看两次大块申请后共有几段相关映射。';
+    return renderStepTakeaway(
+      `本轮 p${phase}（${BLOCK_SIZES[phase - 1]}）落在${target}，${srcText}；当前相关映射去重 RSS 为 ${sequenceRssEquation(sample, related)}。`,
+      nextHook
+    );
+  }
+  if (phase === 3) {
+    const mergeText = join
+      ? `两次相邻且属性一致的匿名 mmap 合并进了同一段映射（边界 ${ptr(join.seam)}），`
+      : '';
+    return renderStepTakeaway(
+      `${mergeText}本轮 3 个块共涉及 ${sample.related_vma_count} 段映射，按映射去重后合计 RSS 为 ${sequenceRssEquation(sample, related)}。`,
+      '点下一步：三块全部 free 后，用旧地址检查哪些映射仍在。'
+    );
+  }
+  if (phase === 4) {
+    const kept = sample.blocks.flatMap((b, i) => b.mapping ? [`p${i + 1}`] : []);
+    const gone = sample.blocks.flatMap((b, i) => !b.mapping ? [`p${i + 1}`] : []);
+    const removed = (data.actions?.[3]?.events || []).filter(e => e.name === 'munmap' && e.success).length;
+    const parts = [];
+    if (kept.length) parts.push(`${kept.join('、')} 的旧地址仍在映射中`);
+    if (gone.length) parts.push(`${gone.join('、')} 的旧地址已无映射`);
+    return renderStepTakeaway(
+      `本轮 free 期间记录到 ${removed} 次成功的 munmap；${parts.join('，') || '已完成释放后核对'}。`,
+      '点下一步：汇总本轮实测地址、系统调用与去重 RSS 结论。'
+    );
+  }
+  const peak = data?.samples?.[3];
+  const peakRegions = peak ? groupBlocksIntoRegions(peak) : [];
+  const summary = peak
+    ? `每次运行地址都会变化（ASLR），分配策略也可能随分配器阈值而异；核对时需以本轮指针、系统调用和 smaps 为准，并对相关 VMA 去重算 RSS（本轮第三次申请为 ${sequenceRssEquation(peak, peakRegions)}）。`
+    : '重新运行地址会变化，请以当次实测的指针、系统调用和 smaps 为准。';
+  return renderStepTakeaway(summary, '点下方按钮进入 3.3 按需调页，观察申请 512 MiB 后物理页何时真正分配。');
+}
 
 function renderObservation(c, phase, exerciseHtml = '', codePanel = '') {
   const data = c.data, sample = data.samples[phase];
@@ -359,7 +405,7 @@ function renderObservation(c, phase, exerciseHtml = '', codePanel = '') {
       <p class="raw-guide">怎么查证：先点「定位 smaps 原行」核对地址区间和 Rss，再点「看系统调用原文」找本步的 <code>brk</code> / <code>mmap</code> / <code>munmap</code>${join ? '，或点「对照第三次申请前后」直看合并前后的区间变化' : ''}。</p>
       ${evidence}${phase ? `<p>按涉及的映射逐段相加，合计 RSS 为 <strong>${esc(sequenceRssEquation(sample, related))}</strong>。</p>` : '<p>采集程序额外保留了这份申请前快照，供后面几步对照。</p>'}${raw}</details>
     ${exerciseHtml}
-    ${renderStepTakeaway(...(STEP_TAKEAWAYS[phase] || []))}
+    ${sequenceStepTakeaway(data, phase, join, sample, related)}
     ${stepControls(phase, 6)}</section>`;
 }
 
@@ -459,7 +505,7 @@ function renderComparison(c, readings, codePanel = '') {
     <details class="secondary-fold"><summary>对照示例的五步完整数据表</summary>${readings}</details>
     ${reproduction()}
     <p class="detail-copy">想换另一份历史记录检验判断？<a class="nav-link" href="/#${new URLSearchParams({ run: state.id, topic: 'evidence' })}">去原始证据查看或切换记录 →</a></p>
-    ${renderStepTakeaway(...(STEP_TAKEAWAYS[5] || []))}
+    ${sequenceStepTakeaway(c.data, 5, null, null, [])}
     ${stepControls(5, 6, '<a class="btn-link primary" href="/labs/3.3?replay=demand512">继续 3.3 · 第一次写入 →</a>')}</section>`;
 }
 

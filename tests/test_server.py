@@ -13,7 +13,10 @@ import unittest
 from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.parse import urlencode
-from urllib.request import Request, urlopen
+from urllib.request import ProxyHandler, Request, build_opener
+
+OPENER = build_opener(ProxyHandler({}))
+urlopen = OPENER.open
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "work"))
@@ -22,7 +25,7 @@ from vmobserve import SCHEMA_VERSION
 from vmobserve.common import read_json, write_json
 from vmobserve.replay import read_evidence, load_run
 from vmobserve.export import demand_process_evidence
-from verify_submission import verify_process_file, verify_worksheet_file
+from verify_submission import main as verify_main, verify_process_file, verify_worksheet_file
 
 
 class ServerTests(unittest.TestCase):
@@ -96,6 +99,12 @@ class ServerTests(unittest.TestCase):
                 app.directory(identifier)
         with self.assertRaisesRegex(ValueError, "report.json"):
             Workbench("local", roots={}, run_dirs=[fixtures])
+        with self.assertRaisesRegex(ValueError, "外部运行目录不存在"):
+            Workbench("local", roots={}, run_dirs=[fixtures / "missing-run-dir"])
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = Path(tmp) / "notes.json"
+            write_json(ws, {"schema_version": "vmobserve.worksheet/v1", "records": []})
+            self.assertEqual(verify_main(["--worksheet", str(ws), "--records", str(Path(tmp) / "missing")]), 1)
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp) / "renamed-copy"
             folder.mkdir()

@@ -433,6 +433,10 @@ def main(argv=None):
         if args.records:
             parser.error("--records requires --process-evidence or --worksheet")
         return verify_bundled()
+    missing_records = [path for path in args.records if not path.exists()]
+    if missing_records:
+        print(f"Verification failed: record directory does not exist: {missing_records[0]}", file=sys.stderr)
+        return 1
     roots = (*args.records, *RECORD_ROOTS)
     try:
         result = (verify_worksheet_file(args.worksheet, roots) if args.worksheet is not None

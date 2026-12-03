@@ -1,5 +1,5 @@
 import { $, state, esc, kib, table, runTargetLabel, evidenceButtons, stepNavigation, stepExplanation, stepControls, sampleReadings, lessonPractice, missingReading, thpPairs } from './ui.js';
-import { renderCowPagemapPanel, renderThpPagemapPanel, resolveDiagnosisGuard } from './pagemap-view.js';
+import { normalizePagemap, renderCowPagemapPanel, renderThpPagemapPanel, resolveDiagnosisGuard } from './pagemap-view.js';
 import { buildCodeTrace, renderCodeTracePanel, renderStepPrompt, renderStepTakeaway, renderCowContextBadges } from './code-trace.js';
 
 function renderTHP() {
@@ -99,23 +99,66 @@ function renderTHP() {
   const complete = sides.every(c => c?.data?.samples?.length);
   const observation = complete ? writeName(pattern) + '，' + sides.map((c,i) =>
     labels[i] + '：RSS ' + kib(c.data.samples.at(-1).rss_kib) + '，匿名大页 ' + kib(c.data.samples.at(-1).huge_kib)).join('；') : '';
+  const guard = resolveDiagnosisGuard(context);
+  const regionLabel = conditions[0]?.region_bytes != null ? bytesLabel(conditions[0].region_bytes) : '目标';
+  const hasPagemap = samples.some(sample => Boolean(normalizePagemap(sample)));
+  const r0 = samples[0]?.rss_kib ?? null, r1 = samples[1]?.rss_kib ?? null;
+  const h0 = samples[0]?.huge_kib ?? null, h1 = samples[1]?.huge_kib ?? null;
+  const f0 = samples[0]?.action_minor ?? null, f1 = samples[1]?.action_minor ?? null;
+  const ratio = r0 > 0 && r1 > 0 ? Number((r1 / r0).toFixed(2)) : null;
+
   const thpPrompts = [
-    ['两组划出完全一样的 32 MiB 地盘，只把透明大页开关一关一开——等会儿写同样多字节，内存账单会一样吗？', '点开下方深色 C 源码条，确认两组代码唯一动过的手脚就是 madvise 大页开关。'],
-    ['动手写之前，关闭大页和请求大页两组的物理内存（RSS）会提前拉开差距吗？', '对比虚拟 Size（32 MiB）和物理 RSS，看看“不写就不分物理页”的规矩对大页成不成立。'],
+    [policy
+      ? `两组划出同样的 ${regionLabel} 区域并都请求透明大页，仅切换进程级开关——写入后物理驻留会相同吗？`
+      : `两组划出同样的 ${regionLabel} 区域，只切换透明大页建议——按相同方式写入后，物理驻留会一样吗？`,
+    '点开下方 C 源码条，确认两组唯一不同的变量就是透明大页条件。'],
+    ['动手写之前，两组的物理驻留（RSS）会提前拉开差距吗？', '对比虚拟 Size 和物理 RSS，核对写入前的基线读数。'],
     [pattern === 'sparse'
-      ? '两组程序都只轻轻写了 16 个字节！把透明大页关掉后，物理内存占用竟然骤降 512 倍——凭什么？'
-      : '两组都逐页写满 32 MiB，物理内存总量一模一样，但缺页次数为什么相差几百倍？',
-    '盯紧下方页粒度算式、倍数对比条，以及跨 2 MiB 边界的哨兵页表！'],
-    ['底层一边用 4 KiB 小格子、一边用 2 MiB 大包间，程序自己读回数据时能察觉到任何区别吗？', '核对下方两组读回总和，体会透明大页对程序逻辑完全“隐身透明”的妙处。']
+      ? '两组都按大页步长只写少量字节，两组的物理驻留（RSS）和 AnonHugePages 实测相差多少？'
+      : '两组都逐基础页写满目标区域，RSS、AnonHugePages 与本步次缺页各有什么变化？',
+    hasPagemap
+      ? '核对下方两组的 RSS、AnonHugePages、次缺页与抽样页表（Present / PFN）。'
+      : '核对下方两组的 RSS、AnonHugePages 与本步次缺页读数。'],
+    ['底层页粒度不同时，程序沿相同步长读回数据的总和是否一致？', '核对下方两组的预期总和与实测总和。']
   ];
+
+  let step1Takeaway;
+  if (samples.every(Boolean)) {
+    step1Takeaway = [`写入前，${labels[0]} RSS ${kib(r0)}、${labels[1]} RSS ${kib(r1)}（映射 Size 为 ${kib(samples[0].size_kib)}）。`,
+      '点下一步：执行相同写入循环，按实际 RSS、AnonHugePages 和次缺页对照两组差异。'];
+  } else {
+    step1Takeaway = ['本步至少有一组缺少写入前采样，请展开原始记录核对。', '点下一步查看写入后读数。'];
+  }
+
+  let step2Takeaway;
+  if (guard.caseBlocked || !samples.every(Boolean)) {
+    step2Takeaway = ['当前对照存在未通过校验或缺失采样的记录，以下读数不作为透明大页生效或倍数差距的确认依据。',
+      '展开下方原始记录核对原因，或点下一步查看读回核对。'];
+  } else if (h1 > 0 && h0 === 0) {
+    if (pattern === 'sparse') {
+      const ratioText = ratio != null && ratio > 1 ? `，${labels[1]}组 RSS 约为${labels[0]}组的 ${ratio} 倍` : '';
+      const pteText = hasPagemap ? '，下方页表抽样可核对未写邻页的 Present 状态。' : '，以 smaps 的 AnonHugePages 与 RSS 实测为准。';
+      step2Takeaway = [`${labels[1]}组实测 AnonHugePages 为 ${kib(h1)}（RSS ${kib(r1)}），${labels[0]}组 AnonHugePages 为 0 KiB（RSS ${kib(r0)}）${ratioText}${pteText}`,
+        '点下一步：核对两组读回总和，确认底层页粒度变化对程序逻辑透明。'];
+    } else {
+      step2Takeaway = [`两组 RSS 分别为 ${kib(r0)} 与 ${kib(r1)}；${labels[1]}组实测 AnonHugePages 为 ${kib(h1)}，本步次缺页 ${f1 ?? '—'} 次（${labels[0]}组为 ${f0 ?? '—'} 次）。`,
+        '点下一步：核对两组读回总和，确认底层页粒度变化对程序逻辑透明。'];
+    }
+  } else {
+    step2Takeaway = [`${labels[1]}组本步实测 AnonHugePages 为 ${kib(h1)}（RSS ${kib(r1)}，次缺页 ${f1 ?? '—'} 次），${labels[0]}组为 ${kib(h0)}（RSS ${kib(r0)}，次缺页 ${f0 ?? '—'} 次）；本轮未观察到匿名大页驻留差异。`,
+      '展开下方原始记录核对进程大页开关与 smaps，或点下一步查看读回核对。'];
+  }
+
+  const allValuesOk = values.every(v => v?.ok === true);
   const thpTakeaways = [
-    ['两组虚拟地盘大小、对齐方式和后续写入循环一模一样，唯一变量就是透明大页（THP）开关。', '点下一步：动手写之前，先看看两组的物理内存起点是不是都接近 0。'],
-    ['写入前两组虚拟 Size 都是 32 MiB、物理 RSS 几乎为 0——哪怕开了大页，Linux 也绝不提前白给物理内存。', '点下一步：两组开始执行相同的写入循环，马上揭晓 4 KiB 小页 vs 2 MiB 大页的震撼差距！'],
-    [pattern === 'sparse'
-      ? '稀疏写只碰了 16 个字节，但开启 THP 后每次缺页都整张分配 2 MiB 大页，连带把同块内未写的邻页也变成 Present = 1，物理占用直接放大 512 倍！'
-      : '逐页写满 32 MiB 时两组总物理内存相同，但 2 MiB 大页把原本上千次 4 KiB 次缺页压缩到寥寥十几次，极大减轻了页表与缺页开销！',
-    '点下一步：底层页粒度完全不同，程序自己读回数据时能察觉到任何差异吗？'],
-    ['两组读回总和分毫不差，说明透明大页只改内核底层映射粒度，对上层程序逻辑完全透明；选小页还是大页，本质是“内存占用 vs 缺页/TLB 开销”的权衡。', '四站核心机制已全部打通！你可以调整下方写入方式再跑一组，或返回学习总览复盘全线。']
+    [policy ? '两组区域大小、对齐方式与写入循环一致，仅切换进程级透明大页开关。' : '两组区域大小、对齐方式与写入循环一致，仅切换映射级透明大页建议。',
+      '点下一步：动手写之前，先核对两组的初始 RSS 基线。'],
+    step1Takeaway,
+    step2Takeaway,
+    [allValuesOk
+      ? '两组读回总和均与预期写入次数一致，说明底层页粒度变化对上层程序逻辑保持透明。'
+      : '至少一组读回结果未采到或与预期有偏差，请展开下方 JSONL 原文核对。',
+    '可以调整下方条件再跑一组对照，或返回拓展实验。']
   ];
   const thpCodePanel = renderCodeTracePanel(buildCodeTrace('thp', step, { pattern }));
   $('#content').innerHTML = `<section class="seq-reading focused-lesson"><header class="focus-intro"><small class="question-kicker">拓展实验 · 透明大页 · ${writeName(pattern)}</small>
@@ -202,32 +245,76 @@ function renderBaseline() {
   const settings = `<label>下次复做的改写比例 <select id="trial-fraction" data-mib="${esc(c.parameters.mib)}">${['0','1/8','1/4','1/2','1'].map(f => `<option value="${f}" ${f === (fraction === '0' ? '1/4' : '0') ? 'selected' : ''}>${f === '0' ? '不改写' : f === '1' ? '全部改写' : f}</option>`).join('')}</select></label>`;
   const final = samples.filter(s => s.phase.startsWith('child_write'));
   const observation = final.length === 2 ? `${c.parameters.mib} MiB，改写 ${fraction}，父子 PSS 合计 ${kib(final[0].pss_kib + final[1].pss_kib)}` : '';
+  const mib = c.parameters.mib;
+  const cowContext = { caseRecord: c, findings: state.report?.diagnosis?.findings };
+  const readGuard = resolveDiagnosisGuard(cowContext, ['anonymous_zero_page']);
+  const pairGuard = resolveDiagnosisGuard(cowContext, ['cow_pfn_split', 'cow_pfn_shared_control']);
+  const currentPm = normalizePagemap(sample);
+  const peerPm = normalizePagemap(peer);
+  const hasSinglePfn = currentPm?.status === 'available' && currentPm.pfn_access === 'visible';
+  const hasPairPfn = hasSinglePfn && peerPm?.status === 'available' && peerPm.pfn_access === 'visible';
+  const totalPssText = sample ? kib(peer ? sample.pss_kib + peer.pss_kib : sample.pss_kib) : '—';
+  const rssDoubled = kib((sample?.rss_kib || mib * 1024) * 2);
+
   const cowPrompts = {
-    untouched: ['刚用 mmap 划出这块地盘，还没读也没写，物理内存（RSS）会立刻涨起来吗？', '点开下方深色 C 源码条确认起点，先记下 0 占用的底照。'],
-    read_all: ['父进程把每一页都读了一遍，也触发了上千次缺页——怎么 RSS 依然是 0？', '看下方共享零页核验：Linux 懒得为全 0 的只读页分配内存，干脆让它们统统指向同一张“共享零页”！'],
-    write_quarter: ['父进程开始每隔 4 页写一个 1，共享零页还能糊弄过去吗？', '对比上一步的 RSS 和次缺页，看物理页怎么精准只给被写到的 1/4 页现开房间！'],
-    write_all: ['把每一页都写满 1 以后，父进程的 RSS 和 PSS 会不会完全相等？', '此时还没 fork，整块物理内存全由父进程一家独享，不用跟别人平摊。'],
-    fork_shared: ['刚 fork 完，父子进程各自号称占了 16 MiB（RSS），为什么两人合计的真实占用（PSS 合计）没翻倍成 32 MiB？', '看下方 PSS 分摊算式和 8 页父子 PFN 对照：两份独立页表此刻其实指向同一批物理页帧，正在“合租”！'],
+    untouched: ['刚用 mmap 划出私有匿名映射且未读写时，物理驻留（RSS）是多少？', '点开下方 C 源码条确认起点，核对映射 Size 与 RSS。'],
+    read_all: ['父进程逐页只读 1 字节后，RSS 与本步次缺页各是多少？',
+      hasSinglePfn ? '结合下方 RSS、次缺页、只读校验与页表 PFN 核对是否共享同一零页。' : '结合下方 RSS、次缺页与诊断结论核对（当前记录无可见 PFN）。'],
+    write_quarter: ['父进程每隔 4 页写入 1 后，目标映射 RSS 和次缺页怎样变化？', '对比上一步与本步的 RSS 及次缺页读数。'],
+    write_all: ['把全部页写满 1 以后，父进程的 RSS 和 PSS 是否相等？', '此时尚未 fork，核对独占映射下的 RSS 与 PSS。'],
+    fork_shared: [`刚 fork 完，父子各看到 ${kib(sample?.rss_kib ?? mib * 1024)} 的 RSS，为什么父子 PSS 合计不是 ${rssDoubled}？`,
+      hasPairPfn ? '对照下方 PSS 分摊算式与父子同址 PFN 矩阵。' : '对照下方 RSS、PSS 分摊算式与 smaps 原文（当前记录无可见 PFN）。'],
     child_write: fraction === '0'
-      ? ['这一组子进程忍住一页都没改写，父子的物理页帧会“分家”吗？', '核对下方 8 页 PFN 是否依然 100% 相同、父子 PSS 合计是不是纹丝不动。']
-      : [`子进程只动手改写了 ${fraction} 的页，Linux 会把整块 ${c.parameters.mib} MiB 全拷一份，还是只复制动过的页？`, '盯紧下方父子 PFN 矩阵：橙色是“分家单过”的改写页，绿色是“继续合租”的未动页！'],
-    child_write_quarter: ['子进程只改写了 1/4 的页，Linux 会整块拷贝，还是只复制被写到的页？', '重点看下方父子 PFN 矩阵（橙色分裂 vs 绿色共享）和 PSS 合计公式！']
+      ? ['这一组子进程未改写任何页，父子 PSS 合计与共享状态有没有变化？',
+        hasPairPfn ? '核对下方 PSS 合计与父子抽样页 PFN 是否保持一致。' : '核对下方 PSS 合计与父子 smaps 读数。']
+      : [`子进程按 ${fraction} 改写部分页后，Linux 会复制整块 ${mib} MiB，还是只复制被改写的页？`,
+        hasPairPfn ? '对照下方父子 PSS 合计与抽样页 PFN 矩阵（区分分裂与共享）。' : '对照下方父子 RSS、PSS 合计与读回校验和。'],
+    child_write_quarter: ['子进程只改写 1/4 的页后，Linux 会复制整块区域，还是只复制被改写的页？',
+      hasPairPfn ? '对照下方父子 PSS 合计与抽样页 PFN 矩阵。' : '对照下方父子 RSS、PSS 合计与读回校验和。']
   };
   const cowPrompt = sample ? renderStepPrompt(...(cowPrompts[sample.phase] || [])) : '';
-  const cowTakeaways = {
-    untouched: ['刚建好映射还没读写时，Linux 只记下虚拟区间（Size），物理内存（RSS）仍是 0。', '点下一步：如果父进程把每一页都“只读”一遍，RSS 会涨吗？'],
-    read_all: ['只读未写过的匿名页不会分配独立物理页，而是全指向系统共用的“共享零页”，所以缺页涨了但 RSS 依然是 0！', '点下一步：现在父进程每隔 4 页写一个 1，共享零页还能顶用吗？'],
-    write_quarter: ['一写入数据，共享零页立刻失效，Linux 只给被写到的 1/4 页现配物理页框，RSS 精准涨到 1/4。', '点下一步：把剩下的页全部写满 1，为 fork 做好准备。'],
-    write_all: ['此时全部物理页已落位且由父进程独占，所以 RSS 等于 PSS。', '点下一步：马上调用 fork()，看看多出一个子进程后，物理内存会不会瞬间翻倍！'],
-    fork_shared: sample?.role === 'parent'
-      ? ['刚 fork 完，父子各有独立页表却指向同一批物理页帧（PFN 完全相同），所以共享页按 1/2 折算进 PSS，总物理内存没翻倍！', '点下一步：切到子进程视角核对一遍，确认两边看到的是同一批共享页。']
-      : ['子进程视角与父进程完全对称：PTE 都被内核临时设为只读共享，每人分摊一半 PSS。', '点下一步：子进程准备动手改写部分页面，看看写时复制（COW）怎么精准分裂！'],
-    child_write: sample?.role === 'parent'
-      ? [fraction === '0' ? '子进程一页都没动，父进程所有页依然与子进程 100% 共享同一批物理页帧。' : '子进程改写后，父进程守着原来的旧物理页（内容依然是 1），只有被子进程动过的页变成了父进程独占！', '点下一步：切到子进程视角，看那些被改写的页拿到了怎样的新 PFN 与校验和。']
-      : [fraction === '0' ? '零改写对照成立：父子 PFN 全程一致，PSS 合计纹丝不动，零额外拷贝。' : `写时复制（COW）精准生效：只有被子进程改写的 ${fraction} 页触发缺页并拷出新物理页帧（橙色分裂），未动页继续共享（绿色合租），极大节省了内存！`, '可以改下方改写比例再跑一次对照，或进入第 4 站（THP 透明大页）看改变页粒度的影响。'],
-    child_write_quarter: ['写时复制只复制被改写的 1/4 页，未动页继续共享，父子数据互不干扰。', '可以切换下方改写比例复做对照，或进入第 4 站（THP 透明大页）。']
-  };
-  const cowTakeaway = sample ? renderStepTakeaway(...(cowTakeaways[sample.phase] || [])) : '';
+
+  function cowStepTakeaway() {
+    if (!sample) return '';
+    if (readGuard.caseBlocked || pairGuard.caseBlocked) {
+      return renderStepTakeaway(
+        '当前案例校验未通过或后端诊断为证据不足，本步仅展示原始读数，不作为共享零页或写时复制的确认结论。',
+        '展开下方原始 smaps / pagemap 与诊断详情核对异常原因。'
+      );
+    }
+    const pfnSharedNote = hasPairPfn && pairGuard.confirmed ? '，且抽样页父子 PFN 逐一相同' : '';
+    const pfnChildNote = hasPairPfn && pairGuard.confirmed
+      ? (fraction === '0' ? '，抽样页父子 PFN 仍保持一致' : '，抽样页中被改写页 PFN 已分裂、未改写页继续共享')
+      : '';
+    const map = {
+      untouched: [`刚建好映射尚未读写，目标映射 Size 为 ${kib(sample.size_kib)}，物理驻留 RSS 为 ${kib(sample.rss_kib)}。`,
+        '点下一步：看父进程逐页只读一遍后，RSS 和次缺页如何变化。'],
+      read_all: [readGuard.confirmed
+        ? `本步发生 ${sample.action_minor} 次次缺页，RSS 仍为 ${kib(sample.rss_kib)}，且页表抽样确认各只读页共用同一共享零页物理帧。`
+        : readGuard.finding?.confidence === 'probable'
+          ? `本步发生 ${sample.action_minor} 次次缺页，目标映射 RSS 为 ${kib(sample.rss_kib)}；现象与共享零页机制相符，但缺少可见 PFN 直接证据（标为可能原因）。`
+          : `本步发生 ${sample.action_minor} 次次缺页，目标映射 RSS 为 ${kib(sample.rss_kib)}；当前记录未确认共享零页，请结合下方页表读数与原始日志核对。`,
+      '点下一步：父进程开始每隔 4 页写入 1，观察写入后 RSS 如何变化。'],
+      write_quarter: [`每隔 4 页写入后，目标映射 RSS 为 ${kib(sample.rss_kib)}（本步次缺页 ${sample.action_minor} 次）。`,
+        '点下一步：写遍其余各页，观察全部驻留后的 RSS 与 PSS。'],
+      write_all: [`全部页写完 1 后，父进程 RSS 为 ${kib(sample.rss_kib)}、PSS 为 ${kib(sample.pss_kib)}。`,
+        '点下一步：调用 fork()，观察父子进程共享同一映射时的 RSS 与 PSS。'],
+      fork_shared: sample.role === 'parent'
+        ? [`刚 fork 完，父进程 RSS ${kib(sample.rss_kib)}、PSS ${kib(sample.pss_kib)}（父子 PSS 合计 ${totalPssText}${pfnSharedNote}）。`,
+          '点下一步：切到子进程视角核对对侧读数。']
+        : [`子进程视角 RSS ${kib(sample.rss_kib)}、PSS ${kib(sample.pss_kib)}（父子 PSS 合计 ${totalPssText}${pfnSharedNote}）。`,
+          '点下一步：进入子进程改写阶段，对照改写后的 PSS 与共享变化。'],
+      child_write: sample.role === 'parent'
+        ? [`父进程未改写，当前 RSS ${kib(sample.rss_kib)}、PSS ${kib(sample.pss_kib)}（父子 PSS 合计 ${totalPssText}${pfnChildNote}）。`,
+          '点下一步：切到子进程视角查看对侧读数与值校验。']
+        : [`${fraction === '0' ? '零改写对照下' : `子进程改写 ${fraction} 后`}，子进程 RSS ${kib(sample.rss_kib)}、PSS ${kib(sample.pss_kib)}，父子 PSS 合计 ${totalPssText}${pfnChildNote}。`,
+          '可以改下方改写比例复做对照，或进入透明大页 THP 实验。'],
+      child_write_quarter: [`子进程改写 1/4 后，当前 RSS ${kib(sample.rss_kib)}、PSS ${kib(sample.pss_kib)}，父子 PSS 合计 ${totalPssText}${pfnChildNote}。`,
+        '可以切换下方改写比例复做对照，或进入透明大页 THP 实验。']
+    };
+    return renderStepTakeaway(...(map[sample.phase] || []));
+  }
+  const cowTakeaway = cowStepTakeaway();
   const isForked = sample && (sample.phase === 'fork_shared' || sample.phase.startsWith('child_write'));
   const cowCodePanel = renderCodeTracePanel(buildCodeTrace('cow', sample?.phase || 'untouched', {
     mib: c.parameters.mib, fraction, role: sample?.role || 'parent'

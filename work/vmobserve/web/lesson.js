@@ -172,10 +172,21 @@ function studentResult(report, identifier) {
     different_stride: '适配不同步长'};
   const headers = ['检查', '结果', '返回值 / 目标', '写入检查'];
   const firstFailure = grade.checks.find(row => row.status === 'failed');
+  const mismatchNote = row => {
+    if (row.actual_byte === 165 && row.expected_byte === 7) {
+      return '。这里还保留着判题缓冲区的初始值（165 / 0xA5），说明该位置尚未写入 7。';
+    }
+    if (row.expected_byte === 54) {
+      return '。54（0x36）是判题器为前阶段已写前缀留下的保护标记，说明循环重写了已有前缀（应从 written 开始，不要从 0 开始）。';
+    }
+    if (row.expected_byte === 165 && row.actual_byte !== 165) {
+      return '。165（0xA5）是未写入区域的保护填充值，说明发生了越界写入或步长错误。';
+    }
+    return '';
+  };
   const rows = grade.checks.map(row => [
     checks[row.check] || row.check, row.status === 'passed' ? '通过' : '未通过', `${row.returned} / ${row.limit}`,
-    row.memory_ok ? '通过' : `相对块首偏移 ${row.offset}，读到 ${row.actual_byte}，应为 ${row.expected_byte}`
-      + (row.actual_byte === 165 && row.expected_byte === 7 ? '。这里还保留着判题缓冲区的初始值。' : '')
+    row.memory_ok ? '通过' : `相对块首偏移 ${row.offset}，读到 ${row.actual_byte}，应为 ${row.expected_byte}${mismatchNote(row)}`
   ]);
   const cases = report.cases.filter(item => item.suite === 'course')
     .sort((a,b) => b.parameters.requested_kib - a.parameters.requested_kib || a.parameters.repeat - b.parameters.repeat);

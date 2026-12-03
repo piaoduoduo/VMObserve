@@ -22,6 +22,11 @@ test('3.2 conclusion exports the third allocation and the released addresses sep
   const before = report('sample', [samples[0]], 0);
   assert.match(before, /0 KiB/);
   assert.doesNotMatch(before, /28 KiB/);
+  const third = report('sample', [samples[3]], 3);
+  assert.match(third, /alloc_1MiB/);
+  assert.match(third, /8 KiB \+ 20 KiB = 28 KiB/);
+  assert.match(third, /p1/);
+  assert.match(third, /p2、p3/);
 });
 const item = (suite, samples, parameters = {}) => ({suite, data: {samples}, parameters});
 test('sample matching uses phase and process role rather than array index', () => {

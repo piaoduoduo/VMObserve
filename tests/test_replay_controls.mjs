@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
 import {renderGroup3} from '../work/vmobserve/web/course-views.js';
+import {renderBaseline, renderTHP} from '../work/vmobserve/web/memory-views.js';
+import {renderSequence} from '../work/vmobserve/web/sequence-view.js';
 import {state} from '../work/vmobserve/web/ui.js';
 
 function withDemandReplay(run) {
@@ -105,4 +107,88 @@ test('3.3 follows the same virtual address and distinguishes absent, swapped, ma
     renderGroup3();
     assert.doesNotMatch(content.innerHTML, /id="demand-page-tracker"/);
   });
+});
+
+test('3.3 switching tracked page updates tracker in place without wiping replay notes or comparison', () => {
+  const originalDocument = globalThis.document;
+  const originalState = {...state};
+  let trackerClick = null;
+  let focused = false;
+  const trackerHost = {
+    innerHTML: '',
+    addEventListener(event, handler) { if (event === 'click') trackerClick = handler; },
+    querySelector(selector) {
+      return selector === '[aria-pressed="true"]' ? {focus() { focused = true; }} : null;
+    }
+  };
+  const content = {innerHTML: ''};
+  globalThis.document = {
+    querySelector: selector => selector === '#content' ? content : selector === '#demand-page-tracker' ? trackerHost : null
+  };
+  try {
+    const report = JSON.parse(readFileSync(new URL('../examples/20261126T124107.942264Z/report.json', import.meta.url), 'utf8'));
+    Object.assign(state, {id: 'example--20261126T124107.942264Z', report, selected: 0, phase: 2, runs: [], config: {host_system: 'Windows'}});
+    renderGroup3();
+    content.innerHTML += '<details class="replay-comparison"></details><details class="replay-notes" id="replay-notes"></details>';
+    assert.ok(trackerClick);
+    trackerClick({target: {closest: () => ({dataset: {trackPage: '32768'}})}});
+    assert.match(trackerHost.innerHTML, /#32768 B 段首/);
+    assert.match(trackerHost.innerHTML, /写到 ¼（当前）<\/span>\s*<strong[^>]*>Present = 1 · PFN 0x[\da-f]+<\/strong>\s*<span[^>]*>未包含实验写入位置/);
+    assert.equal(focused, true);
+    assert.match(content.innerHTML, /id="replay-notes"/);
+    assert.match(content.innerHTML, /class="replay-comparison"/);
+  } finally {
+    Object.assign(state, originalState);
+    if (originalDocument === undefined) delete globalThis.document;
+    else globalThis.document = originalDocument;
+  }
+});
+
+test('COW, THP and 3.2 prompts and takeaways stay grounded in measured evidence and diagnosis', () => {
+  const originalDocument = globalThis.document;
+  const originalState = {...state};
+  const content = {innerHTML: ''};
+  globalThis.document = {querySelector: selector => selector === '#content' ? content : null};
+  try {
+    const legacyCow = JSON.parse(readFileSync(new URL('../examples/20261119T162730.157977Z/report.json', import.meta.url), 'utf8'));
+    Object.assign(state, {id: 'example--20261119T162730.157977Z', report: legacyCow, tab: 'baseline', selected: 0, phase: 4, runs: [], config: {host_system: 'Windows'}});
+    renderBaseline();
+    assert.doesNotMatch(content.innerHTML, /8 页父子 PFN|PFN 完全相同/);
+
+    const failedCow = JSON.parse(readFileSync(new URL('../examples/20261126T123621.058829Z/report.json', import.meta.url), 'utf8'));
+    failedCow.cases[0].parameters.mib = 64;
+    failedCow.cases[0].validation.status = 'failed';
+    failedCow.cases[0].data.value_check.initial_read_sum = 1;
+    failedCow.diagnosis.findings = [{rule: 'incomplete_evidence', confidence: 'insufficient_evidence', title: '本次实验证据不足', explanation: '校验失败', evidence: [{case_id: 'baseline-16MiB-1'}]}];
+    Object.assign(state, {id: 'test--failed-cow', report: failedCow, tab: 'baseline', selected: 0, phase: 1});
+    renderBaseline();
+    assert.doesNotMatch(content.innerHTML, /统统指向同一张“共享零页”|全指向系统共用的“共享零页”/);
+    assert.match(content.innerHTML, /不作为共享零页或写时复制的确认结论/);
+    state.phase = 4;
+    failedCow.cases[0].data.samples[4].rss_kib = 65536;
+    renderBaseline();
+    assert.match(content.innerHTML, /64 MiB/);
+    assert.match(content.innerHTML, /128 MiB/);
+    assert.doesNotMatch(content.innerHTML, /16 MiB（RSS）/);
+
+    const thp = JSON.parse(readFileSync(new URL('../examples/20261119T162831.720565Z/report.json', import.meta.url), 'utf8'));
+    thp.cases[1].data.samples[1].rss_kib = 64;
+    thp.cases[1].data.samples[1].huge_kib = 0;
+    Object.assign(state, {id: 'test--thp-zero', report: thp, tab: 'thp', selected: 0, phase: 2});
+    renderTHP();
+    assert.doesNotMatch(content.innerHTML, /512 倍|Present = 1/);
+    assert.match(content.innerHTML, /未观察到匿名大页驻留差异/);
+
+    const seq = JSON.parse(readFileSync(new URL('../examples/20261118T013159.221864Z/report.json', import.meta.url), 'utf8'));
+    const seqCase = seq.cases.find(c => c.id === 'sequence-1');
+    seqCase.data.actions[0].allocation_source = 'no_memory_syscall';
+    Object.assign(state, {id: 'test--seq', report: seq, tab: 'sequence', selected: 0, phase: 1});
+    renderSequence();
+    assert.match(content.innerHTML, /未触发新的 brk\/mmap 调用/);
+    assert.doesNotMatch(content.innerHTML, /优先通过 brk 向上扩堆/);
+  } finally {
+    Object.assign(state, originalState);
+    if (originalDocument === undefined) delete globalThis.document;
+    else globalThis.document = originalDocument;
+  }
 });

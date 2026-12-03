@@ -3,10 +3,25 @@ import {demandMeasurement} from './comparison-data.js';
 import {groupBlocksIntoRegions, sequenceRssEquation} from './sequence-view.js';
 import {pagemapReportSummary} from './pagemap-view.js';
 
+const sequencePhaseNames = {
+  before_alloc: '申请前',
+  alloc_1KiB: '申请 1 KiB',
+  alloc_256KiB: '申请 256 KiB',
+  alloc_1MiB: '第三次申请（1 MiB）',
+  freed: '全部释放后'
+};
+
 function sequenceReading(sample, label) {
   const regions = groupBlocksIntoRegions(sample);
-  const addresses = regions.map(region => esc(region.start) + '–' + esc(region.end) + '：' + esc(kib(region.rss_kib)));
-  return '<p>' + label + '，按映射去重的 RSS 为 ' + esc(sequenceRssEquation(sample, regions)) + '。' +
+  const phaseLabel = sample.phase
+    ? `${label}（${sequencePhaseNames[sample.phase] || sample.phase} · ${sample.phase}）`
+    : label;
+  const addresses = regions.map(region => {
+    const pointers = region.blocks.filter(b => b.containsPointer).map(b => 'p' + b.num);
+    const holder = pointers.length ? '（' + pointers.join('、') + '）' : '';
+    return esc(region.start) + '–' + esc(region.end) + holder + '：' + esc(kib(region.rss_kib));
+  });
+  return '<p>' + esc(phaseLabel) + '，按映射去重的 RSS 为 ' + esc(sequenceRssEquation(sample, regions)) + '。' +
     (addresses.length ? '各段读数（地址范围）：' + addresses.join('，') + '。' : '') + '</p>';
 }
 

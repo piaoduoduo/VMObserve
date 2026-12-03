@@ -13,7 +13,7 @@ from .cow import COW_CHOICES, cow_fractions
 from .diagnosis import diagnose
 from .evidence import parse_case, validate_measurements
 from .pagemap import cap_sys_admin
-from .student import STUDENT, grade_contract
+from .student import STUDENT, contract_mismatch_hint, grade_contract
 from .replay import read_hashed_report, recorded_environment
 from . import group3, group4, systems
 
@@ -220,6 +220,9 @@ def run(args):
             grade = grade_contract(out, args.compiler, args.timeout)
             report["student_contract"] = grade
             print(f"STUDENT_CONTRACT={grade['status']}", flush=True)
+            default_runs = (WORK / "runs").resolve()
+            launch_cmd = ("python -B work/launch.py" if out.parent == default_runs
+                          else f'python -B work/launch.py --run-dir "{out}"')
             if grade["status"] != "passed":
                 for check in grade["checks"]:
                     if check["status"] == "failed":
@@ -227,9 +230,13 @@ def run(args):
                         if not check["memory_ok"]:
                             print(f"    byte offset {check['offset']}: observed {check['actual_byte']}, "
                                   f"expected {check['expected_byte']}", flush=True)
+                            hint = contract_mismatch_hint(check)
+                            if hint:
+                                print(f"    hint: {hint}", flush=True)
                 if grade.get("diagnostics"):
                     print(grade["diagnostics"], file=sys.stderr, flush=True)
-                print("Review the grading result at /lesson#student-lab. Fix course_touch and rerun the same command.",
+                print(f"Review the grading result: run `{launch_cmd}` and open http://127.0.0.1:8765/lesson#student-lab. "
+                      "Fix course_touch and rerun the same command.",
                       flush=True)
                 for case in report["cases"]:
                     if case["suite"] == "course":
@@ -327,6 +334,13 @@ def run(args):
             if p.exists():
                 report["artifacts"][p.relative_to(out).as_posix()] = digest(p)
         checkpoint()
+        if (report.get("student_contract", {}).get("status") == "passed"
+                and report["status"] in ("completed", "completed_with_deviations")):
+            default_runs = (WORK / "runs").resolve()
+            launch_cmd = ("python -B work/launch.py" if out.parent == default_runs
+                          else f'python -B work/launch.py --run-dir "{out}"')
+            print(f"Next: run `{launch_cmd}` and open http://127.0.0.1:8765/lesson#student-lab "
+                  "to select this run, cite a stage and export notes.", flush=True)
         print(f"STATUS={report['status']}", flush=True)
 
 
