@@ -44,6 +44,8 @@ python -B work/verify_submission.py
 
 下载 3.3 的同屏对照证据后，可离线复核单个文件。在项目根目录运行 `python -B work/verify_submission.py --process-evidence demand-process-evidence.json`。如果原始运行目录放在仓库以外，可以重复使用 `--records` 指向具体运行目录或它们的上一级。改过目录名时，直接指定具体目录即可按原运行编号和报告哈希复核。命令会从原报告重新生成对照，并列出与下载文件不一致的字段。
 
+维护者检查当前工作区，可运行 `python -B tests/run_regression.py`，统一执行 Python、Node、十份随仓实测和可见浏览器回归，并保存日志、截图、下载与校验收据。完整回归需另装测试开发依赖，见[统一回归验收](docs/REGRESSION.md)；仅回放和上述实测复验仍只需 Python。
+
 ## 学生 C 编程实战
 
 学生另存模板、编辑 `course_touch`，在 Linux 运行 `python3 -B work/run_all.py --suite course --course-code student --student-source ./student.c --repeats 1`。自动判题通过后采集真实 RSS、次缺页和原文，3.3 课程笔记页可查看结果。步骤、环境配置和跨机收据见[学生任务单](work/lessons/demand/WORKSHEET.md)。收到学习笔记后，使用 `python -B work/verify_submission.py --worksheet vmobserve-learning-notes.json --records "完整运行目录"` 核对报告哈希、案例和引用阶段。

@@ -1,5 +1,5 @@
 // Playwright CLI run-code, with the local workbench already open.
-// Intercept only the execution request so this check also works without Linux.
+// Explicitly mock collection capability and the execution response; never start Linux work.
 async page => {
   const base = new URL(page.url()).origin;
   const routes = [
@@ -14,6 +14,11 @@ async page => {
     requests.push(route.request().postDataJSON().mode);
     await route.fulfill({status: 409, json: {error: busy}});
   };
+  const capability = async route => {
+    const config = await (await route.fetch()).json();
+    await route.fulfill({json: {...config, executor: 'openeuler-vm'}});
+  };
+  await page.route('**/api/config', capability);
   await page.route('**/api/run', intercept);
   try {
     for (const [path, mode] of routes) {
@@ -31,6 +36,7 @@ async page => {
     }
   } finally {
     await page.unroute('**/api/run', intercept);
+    await page.unroute('**/api/config', capability);
   }
   return requests;
 }

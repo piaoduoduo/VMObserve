@@ -776,7 +776,11 @@ try {
     })[suite];
     const entry = topic && newestReplay(lab, topic, suite);
     if (entry) {
-      window.history.replaceState(null, '', entry.href);
+      const replayURL = new URL(entry.href, location.href);
+      if (new URLSearchParams(location.search).get('verification') === '1') {
+        replayURL.searchParams.set('verification', '1');
+      }
+      window.history.replaceState(null, '', replayURL);
       ensureReplayChrome();
       await select(entry.run.id, true, {...linkedPosition(), ...(originalPs ? {phase: 5} : {})});
       if (originalPs && $('#original-demand')) {

@@ -1,0 +1,8 @@
+{
+  "name": "vmobserve-browser-regression",
+  "private": true,
+  "type": "module",
+  "description": "Development-only browser checks; VMObserve itself uses Python's standard library.",
+  "engines": { "node": ">=22" },
+  "devDependencies": { "playwright-core": "1.65.2" }
+}
