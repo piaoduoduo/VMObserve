@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
+import {renderCourse} from '../work/vmobserve/web/course-views.js';
+import {state} from '../work/vmobserve/web/ui.js';
 
 test('worksheet preserves phase, isolates attempts and offers explicit legacy recovery', async () => {
   const key = 'vmobserve-demand-worksheet-v1';
@@ -8,7 +10,7 @@ test('worksheet preserves phase, isolates attempts and offers explicit legacy re
   const cases = [16384, 1].map(size => ({
     id: `course-${size}`, suite: 'course',
     parameters: {requested_kib: size, repeat: 1},
-    validation: {status: 'passed'},
+    status: 'completed', integrity: 'verified', validation: {status: 'passed'},
     data: {samples: phases.map(phase => ({phase, written_positions: 0, rss_kib: 0, action_minor: 0}))}
   }));
   const report = {
@@ -28,10 +30,12 @@ test('worksheet preserves phase, isolates attempts and offers explicit legacy re
     return controls.get(selector);
   };
   let visits = 0;
-  async function open(size, phase = '') {
+  async function open(size, phase = '', verification = false) {
     controls = new Map();
     globalThis.location = new URL(
-      `http://localhost/lesson?run=local--test-run&case=course-${size}` + (phase ? `&phase=${phase}` : ''));
+      `http://localhost/lesson?run=local--test-run&case=course-${size}` + (phase ? `&phase=${phase}` : '')
+        + (verification ? '&verification=1' : ''));
+    element('h1').textContent = '实验笔记';
     const page = new URL('../work/vmobserve/web/lesson.js', import.meta.url);
     page.searchParams.set('visit', ++visits);
     await import(page.href);
@@ -115,6 +119,36 @@ test('worksheet preserves phase, isolates attempts and offers explicit legacy re
     await element('#student-run').listeners.change();
     assert.match(element('#student-result').innerHTML, /54（0x36）是判题器为前阶段已写前缀留下的保护标记/);
     assert.match(element('#student-result').innerHTML, /165（0xA5）是未写入区域的保护填充值/);
+    assert.doesNotMatch(element('#student-result').innerHTML, /引用该组/);
+
+    cases[1].parameters.course_code = 'student';
+    const repeat = {...cases[1], id: 'course-1-repeat-2', parameters: {...cases[1].parameters, repeat: 2}};
+    cases.push(repeat);
+    const passRun = {...failedRuns[0], id: 'local--test-run', run_id: 'test-run', status: 'completed'};
+    report.student_contract = {status: 'passed', checks: []};
+    globalThis.fetch = async path => Response.json(path === '/api/runs' ? [passRun]
+      : path.startsWith('/api/report?') ? report : {original_ps: null});
+    await open(1, 'write_half', true);
+    assert.match(element('#worksheet-evidence').href, /^\/\?verification=1#.*case=1&step=3$/);
+    let grid = element('#student-result').innerHTML;
+    assert.match(grid, /case=course-16384&amp;verification=1#case-observation" aria-label="引用 16 MiB 第 1 轮"/);
+    assert.match(grid, /case=course-1&amp;verification=1#case-observation" aria-label="引用 1 KiB 第 1 轮"/);
+    assert.match(grid, /case=course-1-repeat-2&amp;verification=1#case-observation" aria-label="引用 1 KiB 第 2 轮"/);
+
+    repeat.validation = {status: 'deviation'};
+    await element('#student-run').listeners.change();
+    grid = element('#student-result').innerHTML;
+    assert.doesNotMatch(grid, /case=course-1-repeat-2/);
+    assert.match(grid, /<td>1 KiB<\/td><td>2<\/td><td>有偏差<\/td>/);
+
+    const originalState = {...state};
+    try {
+      Object.assign(state, {report, id: 'local--test-run', selected: 1, phase: 3});
+      renderCourse();
+      assert.match(element('#content').innerHTML, /case=course-1&amp;phase=write_half&amp;verification=1#case-observation/);
+    } finally {
+      Object.assign(state, originalState);
+    }
   } finally {
     for (const [name, value] of Object.entries(globals)) {
       if (value === undefined) delete globalThis[name];

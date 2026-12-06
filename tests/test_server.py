@@ -273,6 +273,25 @@ class ServerTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "no evidence bindings"):
                 verify_worksheet_file(file, [renamed])
 
+    def test_worksheet_requires_student_measurements_to_pass(self):
+        raw = load_run(ROOT / "examples" / "20261126T124107.942264Z")
+        case = next(case for case in raw["cases"] if case["id"] == "demand512-1")
+        # Construct a student-shaped validation result without modifying the archived raw data.
+        case.update(suite="course", validation={"status": "deviation"})
+        case["parameters"]["course_code"] = "student"
+        raw["student_contract"] = {"status": "passed"}
+        evidence = {"run_id": raw["run_id"], "report_sha256": raw["original_report_sha256"],
+                    "case_id": case["id"], "phase": "write_quarter"}
+        with tempfile.TemporaryDirectory() as directory:
+            file = Path(directory) / "notes.json"
+            write_json(file, {"schema_version": "vmobserve.worksheet/v1",
+                              "records": [], "draft_selected_evidence": evidence})
+            with patch("verify_submission.find_original_report", return_value=raw):
+                with self.assertRaisesRegex(ValueError, "student measurement checks did not pass"):
+                    verify_worksheet_file(file, [])
+                case["validation"]["status"] = "passed"
+                self.assertEqual(verify_worksheet_file(file, [])["status"], "passed")
+
     def test_process_evidence_rechecks_renamed_external_run_directories(self):
         originals = [ROOT / "examples" / run for run in ("20261125T110630.221939Z", "20261125T110657.478995Z")]
         with tempfile.TemporaryDirectory() as directory:

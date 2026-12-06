@@ -102,14 +102,19 @@ function renderCourse() {
     const size = item.parameters.requested_kib;
     if (!sizes.has(size) || item === c) sizes.set(size, i);
   }
-  const notes = '/lesson?' + new URLSearchParams({run:state.id,case:c.id});
+  const noteParams = new URLSearchParams({run: state.id, case: c.id});
+  if (sample?.phase) noteParams.set('phase', sample.phase);
+  if (new URLSearchParams(location.search).get('verification') === '1') noteParams.set('verification', '1');
+  const notes = `/lesson?${noteParams}#case-observation`;
+  const noteLink = `<a class="btn-link" href="${esc(notes)}">引用本步写笔记 →</a>`;
+  const last = state.phase === courseSteps.length - 1;
   $('#content').innerHTML = `<section class="seq-reading focused-lesson"><header class="focus-intro"><small class="question-kicker">3.3 · 大小块对照</small><h1>申请多大，会怎样影响首次写入？</h1></header>
     <div class="lesson-conditions">${[...sizes].map(([size,i]) => `<button data-condition="${i}" aria-pressed="${i === state.selected}">${kib(size)}</button>`).join('')}</div>
     ${stepNavigation(courseSteps.map(s=>s.title), state.phase, 'data-course-step')}
     <section class="seq-panel" id="sequence-result"><h2>${esc(step.title)}</h2><p><code>${esc(step.code)}</code></p><p>${esc(step.question)}</p>
     ${sample ? sampleReadings([['累计写入位置',sample.written_positions],['目标映射 RSS',sample.mapping_present ? kib(sample.rss_kib) : '无目标映射'],['本步次缺页',sample.action_minor]]) : missingReading()}
     <p>${esc(step.theory)}</p><details class="secondary-fold"><summary>查看这一步的原文</summary><div class="raw-links">${evidenceButtons(c,{phase:sample?.phase,stepLabel:step.title},['jsonl','smaps'])}</div></details>
-    ${stepControls(state.phase, courseSteps.length, `<a class="btn-link primary" href="${esc(notes)}">用这组数据写小结 →</a>`)}</section></section>`;
+    ${sample && !last ? `<p>${noteLink}</p>` : ''}${stepControls(state.phase, courseSteps.length, sample ? noteLink : '')}</section></section>`;
 }
 
 const demandActions = {

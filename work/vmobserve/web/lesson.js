@@ -7,6 +7,7 @@ directory('lesson');
 const verification = new URLSearchParams(location.search).get('verification') === '1';
 const key = 'vmobserve-demand-worksheet-v1' + (verification ? '-ui-test' : '');
 const answerOrigin = verification ? 'ui_verification' : 'learner_notes';
+const replayRoot = verification ? '/?verification=1' : '/';
 if (verification) document.querySelector('h1').textContent += '（界面检查模式）';
 
 const fields = {prediction: '#prediction', explanation: '#explanation', result_notes: '#result-notes',
@@ -60,6 +61,11 @@ function persist(record) {
   }
 }
 
+function studentEvidenceAvailable(report, c) {
+  return report.student_contract?.status === 'passed' && report.integrity?.status === 'verified'
+    && c.integrity === 'verified' && c.validation?.status === 'passed' && c.data?.samples?.length > 0;
+}
+
 function binding() {
   const c = selectedCase;
   if (!c) return null;
@@ -88,11 +94,10 @@ async function loadObservation() {
   }
   if (!identifier) { $('#error').textContent = '还没有这项实测，先到 3.3 完成一次分批写入。'; return; }
   report = await api('/api/report?id=' + encodeURIComponent(identifier));
-  $('#worksheet-evidence').href = '/#' + new URLSearchParams({run: identifier, topic:'evidence'});
+  $('#worksheet-evidence').href = replayRoot + '#' + new URLSearchParams({run: identifier, topic:'evidence'});
   const c = query.has('case') ? report.cases.find(item => item.id === query.get('case')) : report.cases.find(item => item.suite === 'demand512');
   if ((c?.parameters?.course_code === 'student' || c?.data?.condition?.course_code === 'student')
-    && (report.student_contract?.status !== 'passed' || report.integrity?.status !== 'verified'
-      || c.validation?.status !== 'passed')) {
+    && !studentEvidenceAvailable(report, c)) {
     $('#error').textContent = '这份学生记录尚未通过判题、阶段数据或原文核验。请到原始证据查看原因。';
     return;
   }
@@ -191,23 +196,27 @@ function studentResult(report, identifier) {
   const cases = report.cases.filter(item => item.suite === 'course')
     .sort((a,b) => b.parameters.requested_kib - a.parameters.requested_kib || a.parameters.repeat - b.parameters.repeat);
   const status = {passed:'通过', compile_failed:'编译失败', failed:'未通过', timeout:'超时', cancelled:'已取消', unverified:'证据未通过核验'};
-  const measurements = grade.status === 'passed' ? table(['申请量', '阶段校验', '写完 RSS', '写完当步次缺页'], cases.map(item => {
-    const final = item.data?.samples.find(sample => sample.phase === 'write_all');
-    const validation = {passed: '通过', failed: '未通过', deviation: '有偏差', insufficient_evidence: '证据不足'};
-    const verdict = item.status === 'completed' ? validation[item.validation?.status] : labels[item.status];
-    return [kib(item.parameters.requested_kib), verdict ?? '待核对',
-      final?.mapping_present ? kib(final.rss_kib) : null, final?.action_minor];
-  })) : '';
-  const first = grade.status === 'passed'
-    ? cases.findIndex(item => item.validation?.status === 'passed' && item.data?.samples?.length) : -1;
-  const worksheet = first >= 0 ? new URLSearchParams({run: identifier, case: cases[first].id}) : null;
-  if (worksheet && verification) worksheet.set('verification', '1');
-  const targets = worksheet ? `<p><a href="/lesson?${esc(worksheet)}#case-observation">引用这次实测完成作答</a></p>` : '';
+  const validation = {passed: '通过', failed: '未通过', deviation: '有偏差', insufficient_evidence: '证据不足'};
+  const measurements = grade.status === 'passed' && cases.length ? `<div class="table-wrap"><table>
+    <thead><tr>${['申请量', '轮次', '阶段校验', '写完 RSS', '写完当步次缺页', '作答'].map(label => `<th scope="col">${esc(label)}</th>`).join('')}</tr></thead>
+    <tbody>${cases.map(item => {
+      const final = item.data?.samples?.find(sample => sample.phase === 'write_all');
+      const verdict = item.status === 'completed' ? validation[item.validation?.status] : labels[item.status];
+      const size = kib(item.parameters.requested_kib);
+      const repeat = item.parameters.repeat;
+      const cells = [size, repeat, verdict ?? '待核对', final?.mapping_present ? kib(final.rss_kib) : '—', final?.action_minor ?? '—'];
+      const query = new URLSearchParams({run: identifier, case: item.id});
+      if (verification) query.set('verification', '1');
+      const link = studentEvidenceAvailable(report, item)
+        ? `<a href="/lesson?${esc(query)}#case-observation" aria-label="引用 ${esc(size)} 第 ${esc(repeat)} 轮">引用该组</a>`
+        : '—';
+      return `<tr>${cells.map(value => `<td>${esc(value)}</td>`).join('')}<td>${link}</td></tr>`;
+    }).join('')}</tbody></table></div>` : '';
   return `<p><strong>写入契约 · ${status[grade.status] || '待核对'}</strong> · ${esc(report.run_id)}</p>
     ${firstFailure ? `<p>先核对未通过的第一项：${esc(checks[firstFailure.check] || firstFailure.check)}。修改 <code>student.c</code> 后重新判题。</p>` : ''}
     ${rows.length ? table(headers, rows) : ''}
     ${grade.diagnostics ? `<details><summary>查看编译或执行诊断</summary><pre>${esc(grade.diagnostics)}</pre></details>` : ''}
-    ${measurements}${targets}`;
+    ${measurements}`;
 }
 
 async function loadStudentLab() {
@@ -291,7 +300,7 @@ function bindObservationEvidence(c, requestedPhase) {
     const position = new URLSearchParams({run: identifier, topic, case: caseIndex});
     const selected = phases.indexOf(picker.value);
     position.set('step', Math.max(0, selected));
-    link.href = '/#' + position;
+    link.href = replayRoot + '#' + position;
     link.textContent = selected >= 0 ? '打开这一步的回放与 smaps' : '打开本组回放与 smaps';
     document.querySelectorAll('#case-observation tbody tr').forEach((row, index) => {
       row.classList.toggle('row-active', index === selected);

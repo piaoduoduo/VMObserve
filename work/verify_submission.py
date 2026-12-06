@@ -363,6 +363,8 @@ def verify_worksheet_file(path, roots):
         if metadata["course_code"] == "student":
             require(report.get("student_contract", {}).get("status") == "passed",
                     f"{label}: student contract did not pass")
+            require(case["validation"]["status"] == "passed",
+                    f"{label}: student measurement checks did not pass")
         if "source_sha256" in evidence:
             require(evidence["source_sha256"] == report["sources"], f"{label}: source hashes mismatch")
 
