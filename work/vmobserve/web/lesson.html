@@ -12,7 +12,7 @@
 <div class="app-frame">
 <aside class="course-rail" aria-label="课程实验目录"></aside>
 <main class="lesson-page">
-  <a class="nav-link" href="/labs/3.3?replay=demand512">← 返回 3.3 按需调页</a>
+  <a id="worksheet-back" class="nav-link" href="/labs/3.3?replay=demand512">← 返回 3.3 按需调页</a>
   <div class="lesson-hero">
     <small class="question-kicker">实验 3.3 思考与笔记 · 按需调页</small>
     <h1>按需调页实验记录与小结</h1>
@@ -83,9 +83,19 @@ python3 -B work/run_all.py --suite course --course-code student --student-source
     <div class="actions">
       <button id="save-record" class="primary">保存本轮学习记录</button>
       <button id="export-notes">导出笔记交给老师</button>
+      <button id="import-notes">导入课程笔记</button>
+      <input id="worksheet-file" type="file" accept=".json,application/json" hidden>
     </div>
     <p id="record-status" role="status"></p>
+    <p id="import-status" role="status" aria-live="polite"></p>
+    <button id="open-imported" hidden>打开导入草稿对应的实验</button>
+    <button id="undo-worksheet-restore" hidden>撤销这次草稿替换</button>
+    <details id="worksheet-library" class="secondary-fold">
+      <summary>查看已保存的课程笔记</summary>
+      <div id="worksheet-entries"></div>
+    </details>
     <p class="detail-copy">本机浏览器按实验案例保存草稿。刷新后会恢复所选阶段，保存回答时会一并记下对应证据。</p>
+    <p class="detail-copy">导出包含已保存回答和当前草稿。导入会合并回答、跳过重复项，并保留本地已有草稿；换浏览器或端口后可用同一文件恢复。返回实验仍需工作台有对应的完整实测记录。</p>
   </section>
 </main>
 </div>

@@ -98,6 +98,8 @@ def browser_step(output, node, args):
     server = None
     try:
         command = [sys.executable, '-X', 'utf8', '-B', str(ROOT / 'work/launch.py'), '--executor', 'local', '--port', '0']
+        for directory in args.student_run:
+            command.extend(['--run-dir', str(directory.resolve())])
         server = subprocess.Popen(command, cwd=ROOT, stdout=logs[0], stderr=logs[1],
                                   env=dict(os.environ, PYTHONDONTWRITEBYTECODE='1', PYTHONUTF8='1'))
         start = time.monotonic()
@@ -115,6 +117,8 @@ def browser_step(output, node, args):
                                                         executor='local', new_linux_sampling=False))
         command = [node, str(ROOT / 'tests/browser/regression.mjs'), '--base-url', base,
                    '--output', str(output / 'browser')]
+        if args.student_run:
+            command.extend(['--student-record', 'external--' + args.student_run[0].resolve().name])
         for flag, value in [('--browser-executable', args.browser_executable), ('--downloads-dir', args.downloads_dir)]:
             if value:
                 command.extend([flag, str(Path(value).resolve())])
@@ -129,9 +133,11 @@ def browser_step(output, node, args):
         elif step['status'] == 'passed':
             step.update(status='failed', error='browser receipt missing')
         if step['status'] == 'passed':
-            worksheet = run_step(output, 'downloaded_worksheet',
-                                 [sys.executable, '-X', 'utf8', '-B', str(ROOT / 'work/verify_submission.py'),
-                                  '--worksheet', str(output / 'browser/downloads/vmobserve-learning-notes.json')])
+            command = [sys.executable, '-X', 'utf8', '-B', str(ROOT / 'work/verify_submission.py'),
+                       '--worksheet', str(output / 'browser/downloads/vmobserve-learning-notes.json')]
+            for directory in args.student_run:
+                command.extend(['--records', str(directory.resolve())])
+            worksheet = run_step(output, 'downloaded_worksheet', command)
             step['downloaded_worksheet_verification'] = worksheet
             if worksheet['status'] != 'passed':
                 step.update(status=worksheet['status'], error='downloaded worksheet failed independent offline verification')

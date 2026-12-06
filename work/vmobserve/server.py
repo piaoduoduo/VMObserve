@@ -21,6 +21,11 @@ from .systems import LABS
 WEB = Path(__file__).parent / "web"
 
 
+class WorkbenchHTTPServer(ThreadingHTTPServer):
+    # A replay page imports many ES modules in parallel, including on a return from /lesson.
+    request_queue_size = 64
+
+
 WEB_PAGES = {
     "/": "index.html", "/lesson": "lesson.html", "/practice-review": "practice-review.html", "/favicon.svg": "favicon.svg",
     **{"/" + name: name for name in (
@@ -28,7 +33,7 @@ WEB_PAGES = {
         "sequence-view.js", "evidence-view.js", "curriculum.js",
         "experiment-flow.js", "replay-notes.js", "notes-store.js",
         "notes-library.js", "learning-report.js", "comparison-data.js", "replay-comparison.js",
-        "lesson.js", "practice-data.js", "practice-review.js", "style.css",
+        "lesson.js", "worksheet-archive.js", "practice-data.js", "practice-review.js", "style.css",
     )},
 }
 
@@ -329,7 +334,7 @@ def main(argv=None):
         app = Workbench(args.executor, run_dirs=args.run_dir)
     except (OSError, ValueError) as exc:
         parser.error(str(exc))
-    server = ThreadingHTTPServer(("127.0.0.1", args.port), handler_for(app))
+    server = WorkbenchHTTPServer(("127.0.0.1", args.port), handler_for(app))
     print(f"Local workbench: http://127.0.0.1:{server.server_port} (executor: {args.executor})", flush=True)
     try:
         server.serve_forever()

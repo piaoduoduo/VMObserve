@@ -11,6 +11,7 @@ import vm from 'node:vm';
 
 const {values: args} = parseArgs({options: {
   'base-url': {type: 'string'}, output: {type: 'string'},
+  'student-record': {type: 'string'},
   'browser-executable': {type: 'string'}, 'downloads-dir': {type: 'string'}
 }});
 const output = resolve(args.output || '');
@@ -23,7 +24,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const marker = 'VMOBSERVE_UI_CHECK_' + new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z') + '_' + randomUUID().slice(0, 8);
 const plan = ['featured_pagemap_links', 'synthetic_rerun_busy', 'sequence_source_controls',
   'demand_tracker_preserves_notes', 'record_switching_and_restore', 'replay_exports',
-  'cow_thp_sources', 'worksheet_save_download'];
+  'cow_thp_sources', 'worksheet_save_download', 'worksheet_import_round_trip'];
 const result = {schema_version: 'vmobserve.browser-regression/v1', status: 'failed', marker,
   started_at: new Date().toISOString(), new_linux_sampling: false, independent_learner_trial: false,
   checks: [], page_errors: [], console_errors: [], requests_failed: [], navigation: [], downloads: [], headless: false,
@@ -55,7 +56,8 @@ async function check(name, action) {
 }
 
 async function screenshot(name) {
-  await page.screenshot({path: join(output, name + '.png')});
+  await page.bringToFront();
+  await page.screenshot({path: join(output, name + '.png'), animations: 'disabled', timeout: 20000});
   return name + '.png';
 }
 
@@ -252,7 +254,7 @@ try {
     await picker.waitFor();
     assert.equal(await picker.inputValue(), 'write_all');
     assert((await page.locator('#result-notes').inputValue()).includes(marker));
-    const bytes = await download('vmobserve-learning-notes', 'vmobserve-learning-notes.json',
+    const bytes = await download('vmobserve-learning-notes', 'worksheet-basic.json',
       () => page.locator('#export-notes').click(), data => data.toString().includes(marker));
     const notes = JSON.parse(bytes);
     const report = await (await page.request.get(base + '/api/report?id=' + demandId)).json();
@@ -264,6 +266,131 @@ try {
     assert.deepEqual(notes.draft_selected_evidence.source_sha256, report.sources);
     assert.equal(notes.draft_selected_evidence.phase, 'write_all');
     return {bindings: 2, screenshot: await screenshot('06-worksheet-exported')};
+  });
+  await check(plan[8], async () => {
+    const id = args['student-record'] || 'example--20261120T113225.827429Z';
+    let caseId = 'demand512-thp-off-2', caseIndex = 3, repeat = 2;
+    const topic = args['student-record'] ? 'course' : 'group3';
+    if (args['student-record']) {
+      const measured = await (await page.request.get(base + '/api/report?id=' + encodeURIComponent(id))).json();
+      assert.equal(measured.student_contract.status, 'passed');
+      const cases = measured.cases.filter(c => c.suite === 'course')
+        .sort((a,b) => b.parameters.requested_kib - a.parameters.requested_kib || a.parameters.repeat - b.parameters.repeat);
+      caseIndex = cases.findIndex(c => c.parameters.repeat === 2 && c.parameters.requested_kib === 1);
+      if (caseIndex < 0) caseIndex = cases.findIndex(c => c.parameters.requested_kib === 1);
+      assert(caseIndex >= 0, 'supplied student record needs a 1 KiB case');
+      caseId = cases[caseIndex].id;
+      repeat = cases[caseIndex].parameters.repeat;
+      await page.goto(base + '/lesson?verification=1&run=' + encodeURIComponent(id));
+      const row = page.locator('#student-result a[aria-label="引用 1 KiB 第 ' + repeat + ' 轮"]');
+      await row.waitFor();
+      await row.click();
+      const stage = page.locator('#lesson-phase');
+      await stage.waitFor();
+      await stage.press('Home');
+      for (let i = 0; i < 4; i++) await stage.press('ArrowDown');
+      assert.equal(await stage.inputValue(), 'write_half');
+      await page.locator('#worksheet-back').click();
+    } else {
+      await open('/?verification=1#run=' + id + '&topic=group3&case=0&step=3');
+      const rounds = page.locator('#case-select');
+      await rounds.waitFor();
+      await rounds.press('Home');
+      for (let i = 0; i < 3; i++) await rounds.press('ArrowDown');
+      assert.equal(await rounds.inputValue(), '3');
+    }
+    const cite = page.locator(topic === 'course' ? '#sequence-result a[href^="/lesson?"]' : '.lesson-note-action a').first();
+    await cite.waitFor();
+    const citation = new URL(await cite.getAttribute('href'), base);
+    assert.equal(citation.searchParams.get('case'), caseId);
+    assert.equal(citation.searchParams.get('phase'), 'write_half');
+    assert.equal(citation.searchParams.get('verification'), '1');
+    await cite.click();
+    const picker = page.locator('#lesson-phase');
+    await picker.waitFor();
+    assert.equal(await picker.inputValue(), 'write_half');
+    const prediction = marker + ' round ' + repeat + ' phase write_half';
+    await page.locator('#prediction').fill(prediction);
+    await page.locator('#result-notes').fill('Agent checks a measured repeat, not a learner trial.');
+    await page.locator('#explanation').fill('Keep the selected case, stage and original hashes.');
+    await page.locator('#save-record').click();
+    await page.locator('#record-status').filter({hasText: '已保存第 2 条'}).waitFor();
+    await page.reload();
+    await picker.waitFor();
+    assert.equal(await picker.inputValue(), 'write_half');
+    assert.equal(await page.locator('#prediction').inputValue(), prediction);
+    const replay = new URL(await page.locator('#worksheet-back').getAttribute('href'), base);
+    const position = new URLSearchParams(replay.hash.slice(1));
+    assert.equal(position.get('run'), id);
+    assert.equal(position.get('case'), String(caseIndex));
+    assert.equal(position.get('step'), '3');
+    await page.locator('#worksheet-back').click();
+    await page.locator('#sequence-result').waitFor();
+    assert.equal(new URLSearchParams(new URL(page.url()).hash.slice(1)).get('case'), String(caseIndex));
+    assert.equal(new URLSearchParams(new URL(page.url()).hash.slice(1)).get('step'), '3');
+    await cite.click();
+    await picker.waitFor();
+    assert.equal(await page.locator('#prediction').inputValue(), prediction);
+    const initial = await download('vmobserve-learning-notes', 'worksheet-before-import.json',
+      () => page.locator('#export-notes').click(), bytes => bytes.toString().includes(prediction));
+    const original = JSON.parse(initial);
+    assert.equal(original.draft_selected_evidence.repeat, repeat);
+    assert.equal(original.draft_selected_evidence.case_id, caseId);
+    assert.equal(original.draft_selected_evidence.phase, 'write_half');
+
+    // Test setup clears only this run's isolated UI-test worksheet storage.
+    await page.evaluate(() => localStorage.removeItem('vmobserve-demand-worksheet-v1-ui-test'));
+    await page.goto(base + '/lesson?verification=1&run=' + demandId + '&case=demand512-1');
+    await picker.waitFor();
+    assert.equal(await page.locator('#prediction').inputValue(), '');
+    const importFile = async () => {
+      const chooser = page.waitForEvent('filechooser');
+      await page.locator('#import-notes').click();
+      await (await chooser).setFiles(join(output, 'downloads/worksheet-before-import.json'));
+      await page.locator('#import-status').filter({hasText: '导入完成'}).waitFor();
+    };
+    await importFile();
+    // Importing another case must not put its answers into the case currently on screen.
+    assert.equal(await page.locator('#prediction').inputValue(), '');
+    assert((await page.locator('#import-status').innerText()).includes('新增 2 条'));
+    await page.locator('#open-imported').click();
+    await page.waitForURL(url => url.searchParams.get('run') === id && url.searchParams.get('case') === caseId);
+    await picker.waitFor();
+    assert.equal(await picker.inputValue(), 'write_half');
+    assert.equal(await page.locator('#prediction').inputValue(), prediction);
+    await page.reload();
+    await picker.waitFor();
+    assert.equal(await page.locator('#prediction').inputValue(), prediction);
+
+    const local = prediction + ' local unsaved edit';
+    await page.locator('#prediction').fill(local);
+    await importFile();
+    assert((await page.locator('#import-status').innerText()).includes('跳过 2 条重复回答'));
+    assert.equal(await page.locator('#prediction').inputValue(), local);
+    await page.locator('#worksheet-library > summary').click();
+    await page.locator('[data-worksheet-restore="1"]').click();
+    assert.equal(await page.locator('#prediction').inputValue(), prediction);
+    await page.locator('#undo-worksheet-restore').click();
+    assert.equal(await page.locator('#prediction').inputValue(), local);
+    await page.reload();
+    await picker.waitFor();
+    assert.equal(await picker.inputValue(), 'write_half');
+    assert.equal(await page.locator('#prediction').inputValue(), local);
+    const exported = await download('vmobserve-learning-notes', 'vmobserve-learning-notes.json',
+      () => page.locator('#export-notes').click(), bytes => bytes.toString().includes(local));
+    const notes = JSON.parse(exported);
+    assert.equal(notes.records.length, 2);
+    assert.deepEqual(notes.records, original.records);
+    assert.deepEqual(notes.draft_selected_evidence, original.draft_selected_evidence);
+    assert.equal(notes.draft_selected_evidence.repeat, repeat);
+    assert.equal(notes.draft_selected_evidence.phase, 'write_half');
+    await page.setViewportSize({width: 390, height: 844});
+    await page.locator('#import-notes').scrollIntoViewIfNeeded();
+    assert.equal(await page.locator('#import-notes').isVisible(), true);
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    return {record_id: id, case_id: caseId, repeat, phase: 'write_half', source: topic, bindings: 3,
+      import_preserved_other_case: true, duplicate_import_preserved_local_draft: true,
+      original_records_unchanged: true, screenshot: await screenshot('07-worksheet-import-restored')};
   });
   assert.deepEqual(result.page_errors, []);
   result.status = 'passed';

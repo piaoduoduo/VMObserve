@@ -15,7 +15,7 @@ test('worksheet preserves phase, isolates attempts and offers explicit legacy re
   }));
   const report = {
     run_id: 'test-run', data_origin: 'real_execution', environment: {system: 'Linux'}, cases,
-    original_report_sha256: 'a'.repeat(64), integrity: {status: 'verified'}
+    original_report_sha256: 'a'.repeat(64), sources: {'probe.c': 'b'.repeat(64)}, integrity: {status: 'verified'}
   };
   const globals = {...Object.fromEntries(['location', 'window', 'document', 'localStorage', 'fetch']
     .map(name => [name, globalThis[name]]))};
@@ -79,6 +79,8 @@ test('worksheet preserves phase, isolates attempts and offers explicit legacy re
     assert.match(element('#worksheet-evidence').href, /step=3/);
 
     cases[0].parameters.course_code = 'student';
+    // Changing the implementation also changes the original report identity.
+    report.original_report_sha256 = 'b'.repeat(64);
     for (const [grade, validation, integrity] of [
       [undefined, 'passed', 'verified'], [{status: 'failed'}, 'passed', 'verified'],
       [{status: 'passed'}, 'deviation', 'verified'], [{status: 'passed'}, 'passed', 'failed']
@@ -149,6 +151,44 @@ test('worksheet preserves phase, isolates attempts and offers explicit legacy re
     } finally {
       Object.assign(state, originalState);
     }
+
+    const answer = {prediction: '导入的预测', explanation: '导入的解释', result_notes: '导入的结果', own_trial: '', extension: ''};
+    const evidence = {selected_record: 'local--test-run', run_id: 'test-run', case_id: 'course-1',
+      report_sha256: report.original_report_sha256, repeat: 1, requested_kib: 1, course_code: 'student', phase: 'write_half'};
+    const archive = {schema_version: 'vmobserve.worksheet/v1', ...answer, answer_origin: 'ui_verification',
+      assessment: 'not_graded', draft_selected_evidence: evidence,
+      records: [{...answer, answer_origin: 'ui_verification', assessment: 'not_graded', evidence, saved_at: '2026-12-06T12:00:00Z'}]};
+    async function importFile(value) {
+      const text = typeof value === 'string' ? value : JSON.stringify(value);
+      const input = element('#worksheet-file');
+      input.files = [{size: text.length, text: async () => text}];
+      await input.listeners.change({target: input});
+    }
+    await importFile(archive);
+    assert.equal(element('#prediction').value, answer.prediction);
+    assert.equal(element('#lesson-phase').value, 'write_half');
+    assert.match(element('#worksheet-back').href, /verification=1#.*case=1&step=3$/);
+    await open(1, '', true);
+    assert.equal(element('#prediction').value, answer.prediction);
+    assert.equal(element('#lesson-phase').value, 'write_half');
+    element('#prediction').value = '保留本地修改';
+    element('#prediction').listeners.input();
+    await importFile(archive);
+    assert.equal(element('#prediction').value, '保留本地修改');
+    assert.match(element('#import-status').textContent, /新增 0.*跳过 1.*保留本地/);
+    const before = store.get(key + '-ui-test');
+    await importFile('{ broken JSON');
+    assert.match(element('#import-status').textContent, /不是有效的 JSON/);
+    assert.equal(store.get(key + '-ui-test'), before);
+    await importFile({...archive, draft_selected_evidence: {...evidence, source_sha256: {}}});
+    assert.match(element('#import-status').textContent, /源码哈希/);
+    assert.equal(store.get(key + '-ui-test'), before);
+    const write = globalThis.localStorage.setItem;
+    globalThis.localStorage.setItem = () => { throw Object.assign(new Error('quota'), {name: 'QuotaExceededError'}); };
+    await importFile(archive);
+    assert.match(element('#import-status').textContent, /本次未导入/);
+    assert.equal(store.get(key + '-ui-test'), before);
+    globalThis.localStorage.setItem = write;
   } finally {
     for (const [name, value] of Object.entries(globals)) {
       if (value === undefined) delete globalThis[name];

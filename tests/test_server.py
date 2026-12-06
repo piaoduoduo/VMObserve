@@ -47,6 +47,7 @@ class ServerTests(unittest.TestCase):
 
     def test_classroom_review_page_and_assets_are_available(self):
         for route, marker in (("/practice-review", "课堂首答复核"),
+                              ("/worksheet-archive.js", "mergeWorksheetArchive"),
                               ("/practice-review.js", "reviewPracticeAttempt"),
                               ("/practice-data.js", "vmobserve.demand-practice-attempt/v1")):
             with self.subTest(route=route), urlopen(self.base + route) as response:

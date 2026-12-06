@@ -1,0 +1,93 @@
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import {matchWorksheetEvidence, mergeWorksheetArchive, worksheetDraftId} from '../work/vmobserve/web/worksheet-archive.js';
+
+const text = {prediction: '先预测', explanation: '依据原文解释', result_notes: '读数', own_trial: '', extension: ''};
+const evidence = {selected_record: 'local--original', run_id: 'original', case_id: 'course-256-2',
+  report_sha256: 'a'.repeat(64), source_sha256: {'probe.c': 'b'.repeat(64)},
+  repeat: 2, requested_kib: 256, course_code: 'student', phase: 'write_half'};
+const record = {...text, saved_at: '2026-12-06T12:00:00Z', evidence,
+  answer_origin: 'learner_notes', assessment: 'not_graded'};
+const archive = () => structuredClone({schema_version: 'vmobserve.worksheet/v1', ...text,
+  answer_origin: 'learner_notes', assessment: 'not_graded', records: [record],
+  draft_selected_evidence: evidence, updated_at: '2026-12-06T12:01:00Z'});
+const empty = () => ({records: [], drafts: {}});
+const report = () => ({original_report_sha256: evidence.report_sha256, run_id: evidence.run_id,
+  data_origin: 'real_execution', integrity: {status: 'verified'}, sources: evidence.source_sha256,
+  student_contract: {status: 'passed'}, cases: [{id: evidence.case_id, suite: 'course',
+    integrity: 'verified', validation: {status: 'passed'}, parameters: {repeat: 2, requested_kib: 256, course_code: 'student'},
+    data: {samples: [{phase: 'write_half'}]}}]});
+
+test('existing v1 course exports restore their own case and phase, without modifying the input', () => {
+  const local = empty(), file = archive();
+  const result = mergeWorksheetArchive(local, file, 'learner_notes');
+  assert.equal(result.notes.records.length, 1);
+  assert.equal(result.notes.drafts[worksheetDraftId(evidence)].phase, 'write_half');
+  assert.deepEqual(result.notes.drafts[worksheetDraftId(evidence)].evidence, evidence);
+  assert.deepEqual(local, empty());
+  result.notes.records[0].prediction = '改动副本';
+  assert.equal(file.records[0].prediction, text.prediction);
+});
+
+test('repeated imports deduplicate records even when JSON key order differs and preserve local drafts', () => {
+  const local = mergeWorksheetArchive(empty(), archive(), 'learner_notes').notes;
+  local.drafts[worksheetDraftId(evidence)].prediction = '本地尚未导出的修改';
+  const file = archive();
+  file.records[0].evidence = Object.fromEntries(Object.entries(evidence).reverse());
+  const result = mergeWorksheetArchive(local, file, 'learner_notes');
+  assert.equal(result.addedRecords, 0);
+  assert.equal(result.duplicates, 1);
+  assert.equal(result.keptDraft, true);
+  assert.equal(result.notes.drafts[worksheetDraftId(evidence)].prediction, '本地尚未导出的修改');
+});
+
+test('import does not attach an unbound legacy draft or another case to the current evidence', () => {
+  const file = archive();
+  file.draft_selected_evidence = null;
+  const local = empty();
+  local.drafts[worksheetDraftId(evidence)] = {...text, prediction: '当前案例草稿'};
+  const result = mergeWorksheetArchive(local, file, 'learner_notes');
+  assert.equal(result.draftId, 'unbound');
+  assert.equal(result.notes.drafts.unbound.prediction, text.prediction);
+  assert.equal(result.notes.drafts[worksheetDraftId(evidence)].prediction, '当前案例草稿');
+});
+
+test('wrong archive types, origins and malformed bindings are rejected before merging', () => {
+  for (const change of [
+    file => { file.schema_version = 'vmobserve.replay-notes/v1'; },
+    file => { file.answer_origin = 'ui_verification'; },
+    file => { file.records[0].answer_origin = 'ui_verification'; },
+    file => { file.draft_selected_evidence.phase = 'unknown'; },
+    file => { file.records[0].evidence.report_sha256 = 'wrong'; },
+    file => { file.records[0].evidence.repeat = true; },
+    file => { file.records[0].evidence.selected_record = 'local--../../other'; },
+    file => { file.prediction = {}; },
+    file => { file.records[0].explanation = 'x'.repeat(100001); },
+    file => { file.records = Array(10001).fill(file.records[0]); },
+  ]) {
+    const file = archive(), local = empty();
+    change(file);
+    assert.throws(() => mergeWorksheetArchive(local, file, 'learner_notes'));
+    assert.deepEqual(local, empty());
+  }
+});
+
+test('returning to evidence requires the original hash, source, case, phase, parameters and student grade', () => {
+  assert.equal(matchWorksheetEvidence(report(), evidence).id, evidence.case_id);
+  // The local directory may have been renamed; it does not change the original report identity.
+  assert.equal(matchWorksheetEvidence(report(), {...evidence, selected_record: 'external--renamed'}).id, evidence.case_id);
+  for (const change of [
+    value => { value.original_report_sha256 = 'c'.repeat(64); },
+    value => { value.sources = {}; },
+    value => { value.cases[0].id = 'other-case'; },
+    value => { value.cases[0].parameters.repeat = 1; },
+    value => { value.cases[0].data.samples = [{phase: 'write_all'}]; },
+    value => { value.integrity.status = 'failed'; },
+    value => { value.student_contract.status = 'failed'; },
+    value => { value.cases[0].validation.status = 'deviation'; },
+  ]) {
+    const value = report();
+    change(value);
+    assert.throws(() => matchWorksheetEvidence(value, evidence));
+  }
+});

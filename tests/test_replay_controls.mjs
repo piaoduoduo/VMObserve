@@ -41,6 +41,7 @@ test('3.3 renders one persistent step bar at the first, middle and last phases',
     assert.match(middle, /data-replay-direction="next" data-course-step="3"\s*>/);
     assert.match(content.innerHTML, /本步写入位置<\/dt><dd>32,768 个/);
     assert.match(content.innerHTML, /本步进程次缺页<\/dt><dd>149 次/);
+    assert.match(content.innerHTML, /case=demand512-1&amp;phase=write_quarter#case-observation/);
     assert.match(content.innerHTML, /目标映射 RSS<\/dt><dd>131420 KiB/);
     assert.match(content.innerHTML, /匿名大页<\/dt><dd>128 MiB/);
     state.phase = 3;

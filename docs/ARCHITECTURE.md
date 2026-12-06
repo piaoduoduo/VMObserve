@@ -74,7 +74,7 @@ Python 标准库 HTTP 服务只监听 127.0.0.1。静态 HTML/CSS/ES module 无�
 
 THP 探针使用 PR_SET_THP_DISABLE 的普通全禁用模式（flags=0），不使用新内核才有的 EXCEPT_ADVISED。`thp_policy.py` 单独承担原始进程状态交叉校验与同轮干预配对。原有 VMA 建议开/关配对同时匹配进程策略，避免混组。缺少新字段的历史记录不会获得虚构的策略证明。
 
-`/lesson` 和 `/lesson.js` 复用同一任务锁、运行器、证据目录和只读报告接口；`student` 发起学生编译检查，`policy`/`policy-recheck` 发起进程策略实验。草稿和回答只在本地浏览器，需主动导出备份；尚无导入、账户或教学评分系统。普通页面使用 learner_notes；`?verification=1` 单独标记页面测试数据。历史目录列表附 suites，课程页只显示包含课程案例的记录。
+`/lesson` 和 `/lesson.js` 复用同一任务锁、运行器、证据目录和只读报告接口；`student` 发起学生编译检查，`policy`/`policy-recheck` 发起进程策略实验。草稿和回答只在本地浏览器，需主动导出备份；课程笔记支持 v1 文件导入，合并回答、保留已有草稿，并在打开原案例前重新核对证据。导入整份内容先校验，再以一次存储写入保存；未提供账户或教学评分系统。普通页面使用 learner_notes；`?verification=1` 单独标记页面测试数据。历史目录列表附 suites，课程页只显示包含课程案例的记录。[导入与恢复流程](LEARNING_WORKFLOW.md#课程笔记的导入与恢复)
 
 ## v0.5 地址与映射
 

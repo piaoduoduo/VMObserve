@@ -91,6 +91,13 @@ const courseSteps = [
   { title: '释放之后', code: 'free(memory)', question: '调用 free 之后，原来那段映射一定会立刻从 smaps 里消失吗？', theory: 'free 只是把内存交还给用户态分配器。大块（mmap 分配）通常会立刻 munmap 归还内核；小块（brk 堆区）往往被分配器留在进程里给下次复用。记住释放后的指针千万不要再读写。' }
 ];
 
+function worksheetHref(c, sample) {
+  const query = new URLSearchParams({run: state.id, case: c.id});
+  if (sample?.phase) query.set('phase', sample.phase);
+  if (new URLSearchParams(globalThis.location?.search || '').get('verification') === '1') query.set('verification', '1');
+  return `/lesson?${query}#case-observation`;
+}
+
 function renderCourse() {
   const cases = state.report.cases.filter(c => c.suite === 'course').sort((a,b) => b.parameters.requested_kib - a.parameters.requested_kib || a.parameters.repeat - b.parameters.repeat);
   if (!cases.length) { $('#content').innerHTML = missingReading(); return; }
@@ -102,10 +109,7 @@ function renderCourse() {
     const size = item.parameters.requested_kib;
     if (!sizes.has(size) || item === c) sizes.set(size, i);
   }
-  const noteParams = new URLSearchParams({run: state.id, case: c.id});
-  if (sample?.phase) noteParams.set('phase', sample.phase);
-  if (new URLSearchParams(location.search).get('verification') === '1') noteParams.set('verification', '1');
-  const notes = `/lesson?${noteParams}#case-observation`;
+  const notes = worksheetHref(c, sample);
   const noteLink = `<a class="btn-link" href="${esc(notes)}">引用本步写笔记 →</a>`;
   const last = state.phase === courseSteps.length - 1;
   $('#content').innerHTML = `<section class="seq-reading focused-lesson"><header class="focus-intro"><small class="question-kicker">3.3 · 大小块对照</small><h1>申请多大，会怎样影响首次写入？</h1></header>
@@ -768,7 +772,7 @@ function renderMemorySteps(c, cases) {
       <div class="raw-links">${evidenceButtons(c, rawOpts, ['jsonl','smaps','pagemap','kernel'])}</div></details>` : ''}
     ${step && c.validation?.status !== 'passed' ? `<p class="integrity-warning">本次实测与预期有差异。<a href="/#${new URLSearchParams({run:state.id,topic:'evidence'})}">查看核对结果</a></p>` : ''}
     ${controlled ? '</details>' : ''}
-    ${original}${demand && !controlled && last ? `<div class="practice-action lesson-note-action"><a class="btn-link" href="/lesson?${new URLSearchParams({run:state.id,case:c.id})}">用这次实测写小结 →</a><span class="practice-hint">会把本组真实数据带入思考题笔记页</span></div>` : ''}
+    ${original}${demand && sample ? `<div class="practice-action lesson-note-action"><a class="btn-link" href="${esc(worksheetHref(c, sample))}">引用本步写笔记 →</a><span class="practice-hint">保留本轮案例与当前阶段</span></div>` : ''}
     ${!controlled && (last || !step) ? lessonPractice(c.suite, demand ? '再跑一次，比较驻留量' : '复做不同栈上限的对照', reading, '', runHint) : ''}
     ${takeawayHtml}
     ${step ? stepControls(state.phase, steps.length, next) : ''}</section>

@@ -1,5 +1,6 @@
 import { directory, viewCases } from './curriculum.js';
 import { labels, loadOriginalPs, kib, table } from './ui.js';
+import { mergeWorksheetArchive, matchWorksheetEvidence, worksheetDraftId } from './worksheet-archive.js';
 
 const $ = s => document.querySelector(s);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -15,6 +16,8 @@ const fields = {prediction: '#prediction', explanation: '#explanation', result_n
 const notes = {records: [], drafts: {}};
 let report, identifier, selectedCase;
 let draftId = 'unbound';
+let syncObservation = () => {};
+let importedEvidence = null, restoreBackup = null;
 
 async function api(path, options) {
   const r = await fetch(path, options);
@@ -50,7 +53,7 @@ function persist(record) {
   } catch {
     // The current form and the in-memory drafts remain available for export.
   }
-  notes.drafts[draftId] = {...formValues(), phase: $('#lesson-phase')?.value || '', updated_at: new Date().toISOString()};
+  notes.drafts[draftId] = {...formValues(), phase: $('#lesson-phase')?.value || '', evidence: binding(), updated_at: new Date().toISOString()};
   if (record) notes.records.push(record);
   updateRecovery();
   try {
@@ -106,15 +109,22 @@ async function loadObservation() {
     $('#error').textContent = '这份记录缺少可引用的按需调页数据。请到原始证据查看原因。';
     return;
   }
+  const nextDraft = worksheetDraftId({report_sha256: report.original_report_sha256, case_id: c.id});
+  if (notes.drafts[nextDraft]?.evidence) matchWorksheetEvidence(report, notes.drafts[nextDraft].evidence);
   selectedCase = c;
-  draftId = 'evidence:' + JSON.stringify([report.original_report_sha256, c.id]);
+  draftId = nextDraft;
   showDraft(notes.drafts[draftId]);
   $('#provenance').textContent = (report.data_origin === 'real_execution' ? '实测回放' : '保存的记录') + ' · ' + (report.environment?.distribution?.PRETTY_NAME || report.environment?.system || '系统未记录');
   showCase(c);
   bindObservationEvidence(c, query.get('phase'));
+  renderWorksheetLibrary();
 }
 
-for (const selector of Object.values(fields)) $(selector).addEventListener('input', () => persist());
+for (const selector of Object.values(fields)) $(selector).addEventListener('input', () => {
+  restoreBackup = null;
+  $('#undo-worksheet-restore').hidden = true;
+  persist();
+});
 $('#restore-unbound').addEventListener('click', () => {
   showDraft(notes.drafts.unbound);
   persist();
@@ -135,6 +145,120 @@ $('#save-record').addEventListener('click', () => {
     answer_origin: answerOrigin
   });
   $('#record-status').textContent = `已保存第 ${notes.records.length} 条学习记录，并绑定了当前选中的实验证据。`;
+  renderWorksheetLibrary();
+});
+
+async function resolveWorksheetEvidence(evidence) {
+  const runs = await api('/api/runs');
+  const candidates = runs.filter(run => run.id === evidence.selected_record || run.run_id === evidence.run_id)
+    .sort((a, b) => Number(b.id === evidence.selected_record) - Number(a.id === evidence.selected_record));
+  let failure;
+  for (const run of candidates) {
+    try {
+      const original = await api('/api/report?id=' + encodeURIComponent(run.id));
+      matchWorksheetEvidence(original, evidence);
+      return run.id;
+    } catch (error) { failure = error; }
+  }
+  throw failure || new Error('当前工作台没有这份完整实测。笔记已保留，可继续查看和导出。');
+}
+
+async function openWorksheet(evidence) {
+  const id = await resolveWorksheetEvidence(evidence);
+  persist();
+  const query = new URLSearchParams({run: id, case: evidence.case_id});
+  if (evidence.phase) query.set('phase', evidence.phase);
+  if (verification) query.set('verification', '1');
+  location.assign('/lesson?' + query + '#case-observation');
+}
+
+function restoreWorksheetDraft(value) {
+  restoreBackup = {...formValues(), phase: $('#lesson-phase')?.value || ''};
+  showDraft(value);
+  $('#lesson-phase').value = value.evidence?.phase || value.phase || '';
+  syncObservation();
+  persist();
+  $('#undo-worksheet-restore').hidden = false;
+}
+
+function renderWorksheetLibrary() {
+  const records = notes.records.map((record, index) => ({record, index})).reverse().slice(0, 100);
+  $('#worksheet-entries').innerHTML = records.length ? records.map(({record, index}) => {
+    const evidence = record.evidence;
+    const same = evidence && worksheetDraftId(evidence) === draftId;
+    return `<article class="note-card"><p><strong>${esc(evidence?.case_id || '旧笔记')}</strong> · ${esc(evidence?.phase || '整组六步')}</p>
+      <p class="detail-copy">${esc(evidence?.run_id)} · ${esc(record.saved_at)}</p>
+      <dl>${Object.entries(fields).map(([name]) => `<dt>${esc({prediction:'预测',explanation:'解释',result_notes:'结果',own_trial:'自己的实验',extension:'拓展'}[name])}</dt><dd>${esc(record[name])}</dd>`).join('')}</dl>
+      <div class="actions">${evidence ? `<button data-worksheet-open="${index}">打开对应案例</button>` : ''}
+      ${same ? `<button data-worksheet-restore="${index}">复制到当前草稿</button>` : ''}</div></article>`;
+  }).join('') + (notes.records.length > 100 ? '<p>显示最近 100 条；导出仍包含全部已保存回答。</p>' : '')
+    : '<p class="detail-copy">还没有已保存的课程笔记。</p>';
+}
+
+$('#worksheet-entries').addEventListener('click', async event => {
+  const open = event.target.closest('[data-worksheet-open]');
+  const restore = event.target.closest('[data-worksheet-restore]');
+  const record = notes.records[Number(open?.dataset.worksheetOpen ?? restore?.dataset.worksheetRestore)];
+  if (!record) return;
+  try {
+    if (open) await openWorksheet(record.evidence);
+    if (restore && worksheetDraftId(record.evidence) === draftId) {
+      matchWorksheetEvidence(report, record.evidence);
+      restoreWorksheetDraft(record);
+      $('#import-status').textContent = '已复制到当前案例的草稿，可撤销这次替换；已保存回答保留。';
+    }
+  } catch (error) { $('#import-status').textContent = error.message; }
+});
+
+$('#undo-worksheet-restore').addEventListener('click', () => {
+  if (!restoreBackup) return;
+  const previous = restoreBackup;
+  restoreBackup = null;
+  showDraft(previous);
+  $('#lesson-phase').value = previous.phase;
+  syncObservation();
+  persist();
+  $('#undo-worksheet-restore').hidden = true;
+  $('#import-status').textContent = '已恢复替换前的草稿。';
+});
+
+$('#import-notes').addEventListener('click', () => $('#worksheet-file').click());
+$('#worksheet-file').addEventListener('change', async event => {
+  const input = event.target, file = input.files[0];
+  if (!file) return;
+  try {
+    if (file.size > 20 * 1024 * 1024) throw new Error('文件超过 20 MiB，超出课程笔记导入上限。');
+    let archive;
+    try { archive = JSON.parse((await file.text()).replace(/^\uFEFF/, '')); }
+    catch { throw new Error('文件不是有效的 JSON，未导入任何内容。'); }
+    const local = JSON.parse(localStorage.getItem(key) || JSON.stringify(notes));
+    const base = {records: [...(local.records || []), ...notes.records], drafts: {...notes.drafts, ...local.drafts}};
+    base.drafts[draftId] = {...formValues(), phase: $('#lesson-phase')?.value || '', evidence: binding()};
+    const merged = mergeWorksheetArchive(base, archive, answerOrigin);
+    if (selectedCase && merged.draftId === draftId) matchWorksheetEvidence(report, merged.evidence);
+    // One storage write: a rejected file or quota failure leaves existing notes intact.
+    localStorage.setItem(key, JSON.stringify(merged.notes));
+    Object.assign(notes, merged.notes);
+    restoreBackup = null;
+    $('#undo-worksheet-restore').hidden = true;
+    if (merged.draftId === draftId && !merged.keptDraft) {
+      showDraft(notes.drafts[draftId]);
+      if (selectedCase) { $('#lesson-phase').value = notes.drafts[draftId].phase; syncObservation(); }
+    }
+    importedEvidence = merged.evidence;
+    $('#open-imported').hidden = !importedEvidence;
+    updateRecovery();
+    $('#import-status').textContent = `导入完成：新增 ${merged.addedRecords} 条回答，跳过 ${merged.duplicates} 条重复回答；${merged.keptDraft ? '保留本地已有草稿。' : '已恢复文件中的草稿。'} 返回实验时会核对原报告。`;
+    renderWorksheetLibrary();
+  } catch (error) {
+    $('#import-status').textContent = ['QuotaExceededError', 'SecurityError'].includes(error.name)
+      ? '浏览器未能保存，本次未导入。已有笔记保留，请导出当前草稿备份。' : error.message;
+  } finally { input.value = ''; }
+});
+$('#open-imported').addEventListener('click', async () => {
+  if (!importedEvidence) return;
+  try { await openWorksheet(importedEvidence); }
+  catch (error) { $('#import-status').textContent = error.message; }
 });
 
 $('#export-notes').addEventListener('click', () => {
@@ -169,6 +293,7 @@ try {
 }
 
 showDraft(notes.drafts.unbound);
+renderWorksheetLibrary();
 
 function studentResult(report, identifier) {
   const grade = report.student_contract;
@@ -302,6 +427,8 @@ function bindObservationEvidence(c, requestedPhase) {
     position.set('step', Math.max(0, selected));
     link.href = replayRoot + '#' + position;
     link.textContent = selected >= 0 ? '打开这一步的回放与 smaps' : '打开本组回放与 smaps';
+    $('#worksheet-back').href = link.href;
+    $('#worksheet-back').textContent = selected >= 0 ? '← 返回引用的实验步骤' : '← 返回引用的实验';
     document.querySelectorAll('#case-observation tbody tr').forEach((row, index) => {
       row.classList.toggle('row-active', index === selected);
     });
@@ -322,16 +449,16 @@ function bindObservationEvidence(c, requestedPhase) {
     raw.textContent = rows.length ? rows.map(row => `L${row.line}  ${row.text}`).join('\n') : '该阶段缺少采样原文。';
   }
 
-  picker.addEventListener('change', () => {
+  syncObservation = () => {
     const page = new URL(location.href);
     page.searchParams.set('run', identifier);
     page.searchParams.set('case', c.id);
     if (picker.value) page.searchParams.set('phase', picker.value);
     else page.searchParams.delete('phase');
     window.history.replaceState(null, '', page);
-    persist();
     return sync();
-  });
+  };
+  picker.addEventListener('change', () => { syncObservation(); persist(); });
   details.addEventListener('toggle', sync);
   sync();
 }
