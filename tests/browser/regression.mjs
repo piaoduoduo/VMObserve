@@ -24,7 +24,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const marker = 'VMOBSERVE_UI_CHECK_' + new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z') + '_' + randomUUID().slice(0, 8);
 const plan = ['featured_pagemap_links', 'synthetic_rerun_busy', 'sequence_source_controls',
   'demand_tracker_preserves_notes', 'record_switching_and_restore', 'replay_exports',
-  'cow_thp_sources', 'worksheet_save_download', 'worksheet_import_round_trip'];
+  'cow_thp_sources', 'worksheet_save_download', 'worksheet_import_round_trip', 'collection_cancel_recovery'];
 const result = {schema_version: 'vmobserve.browser-regression/v1', status: 'failed', marker,
   started_at: new Date().toISOString(), new_linux_sampling: false, independent_learner_trial: false,
   checks: [], page_errors: [], console_errors: [], requests_failed: [], navigation: [], downloads: [], headless: false,
@@ -391,6 +391,42 @@ try {
     return {record_id: id, case_id: caseId, repeat, phase: 'write_half', source: topic, bindings: 3,
       import_preserved_other_case: true, duplicate_import_preserved_local_draft: true,
       original_records_unchanged: true, screenshot: await screenshot('07-worksheet-import-restored')};
+  });
+  await check(plan[9], async () => {
+    await page.setViewportSize({width:1280,height:900});
+    let token = 'before-restart';
+    let task = {id:'synthetic-browser-job',mode:'sequence',target:'local',status:'running'};
+    const requests = [];
+    await page.route('**/api/config', route => route.fulfill({json:{token,executor:'local',host_system:'Linux'}}));
+    await page.route('**/api/job', route => route.fulfill({json:task}));
+    for (const action of ['cancel','recover']) await page.route('**/api/job/'+action, async route => {
+      const request = route.request();
+      assert.equal(request.headers()['x-vmobserve-token'], token);
+      assert.deepEqual(request.postDataJSON(), {id:'synthetic-browser-job'});
+      requests.push(action);
+      await route.fulfill({status:202,json:{...task,status:action==='cancel'?'cancelling':'recovering'}});
+      task = {...task,status:action==='cancel'?'cancelled':'interrupted',cleanup:{status:'confirmed'}};
+    });
+    try {
+      await open(demandPath);
+      await page.locator('#cancel-job').waitFor();
+      token = 'after-restart'; // A fresh action must obtain the current service token.
+      await page.locator('#cancel-job').click();
+      await page.locator('#job').filter({hasText:'已中断'}).waitFor();
+      assert.equal(await page.locator('#run').isEnabled(),true);
+      task={...task,status:'cleanup_pending',cleanup:{status:'pending'}};
+      await page.reload();
+      await page.locator('#recover-job').waitFor();
+      assert.equal(await page.locator('#run').isDisabled(),true);
+      await page.locator('#recover-job').click();
+      await page.locator('#job').filter({hasText:'意外中断'}).waitFor();
+      assert.equal(await page.locator('#run').isEnabled(),true);
+      assert.deepEqual(requests,['cancel','recover']);
+      return {synthetic_api:true,new_linux_sampling:false,requests,token_refreshed:true,
+        screenshot:await screenshot('08-collection-recovered')};
+    } finally {
+      for (const path of ['config','job','job/cancel','job/recover']) await page.unroute('**/api/'+path);
+    }
   });
   assert.deepEqual(result.page_errors, []);
   result.status = 'passed';

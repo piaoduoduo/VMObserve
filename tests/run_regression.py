@@ -97,7 +97,8 @@ def browser_step(output, node, args):
     logs = [(output / ('server.' + suffix)).open('xb') for suffix in ['stdout.log', 'stderr.log']]
     server = None
     try:
-        command = [sys.executable, '-X', 'utf8', '-B', str(ROOT / 'work/launch.py'), '--executor', 'local', '--port', '0']
+        command = [sys.executable, '-X', 'utf8', '-B', str(ROOT / 'work/launch.py'), '--executor', 'local', '--port', '0',
+                   '--jobs-dir', str(output / 'server-jobs')]
         for directory in args.student_run:
             command.extend(['--run-dir', str(directory.resolve())])
         server = subprocess.Popen(command, cwd=ROOT, stdout=logs[0], stderr=logs[1],

@@ -19,6 +19,10 @@ const labels = {
   failed: '运行失败',
   timeout: '运行超时',
   cancelled: '已中断',
+  cancelling: '正在取消',
+  recovering: '正在恢复',
+  interrupted: '意外中断',
+  cleanup_pending: '清理待确认',
   unsupported: '环境不支持',
   running: '正在运行',
   not_run: '未运行'

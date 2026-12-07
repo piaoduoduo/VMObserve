@@ -344,6 +344,18 @@ class ServerTests(unittest.TestCase):
             self.assertEqual(error.exception.code, 403)
         self.assertIsNone(self.app.job)
 
+    def test_cancel_and_recovery_require_same_origin_token_and_current_job(self):
+        for path in ('/api/job/cancel', '/api/job/recover'):
+            for headers in ({}, {'X-VMObserve-Token':self.app.token,'Origin':'http://untrusted.example'}):
+                request=Request(self.base+path,data=b'{"id":"stale"}',headers=headers)
+                with self.assertRaises(HTTPError) as error:
+                    urlopen(request)
+                self.assertEqual(error.exception.code,403)
+            request=Request(self.base+path,data=b'{"id":"stale"}',headers={'X-VMObserve-Token':self.app.token})
+            with self.assertRaises(HTTPError) as error:
+                urlopen(request)
+            self.assertEqual(error.exception.code,409)
+
     def test_dns_rebinding_host_is_rejected(self):
         with self.assertRaises(HTTPError) as error:
             urlopen(Request(self.base + "/api/config", headers={"Host": "attacker.invalid"}))

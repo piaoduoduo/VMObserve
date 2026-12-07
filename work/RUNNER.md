@@ -1,5 +1,7 @@
 # 统一运行入口
 
+采集期间可在回放页取消任务。服务退出、重启或 SSH 中断后的进程清理、部分记录取回和「重试恢复」见[任务生命周期](../docs/COLLECTION_LIFECYCLE.md)。清理未确认时暂停新采集；恢复原传输可用 `bash work/openeuler-vm/retest.sh --recover-transfer 原传输编号`，不会重跑实验。
+
 本说明替代最初的预实验运行步骤。原始 results 和 guest-runs 全部保留；不要移动项目或虚拟磁盘。脚本路径已改为相对自身定位，但 qcow2 写入层仍可能记录绝对 backing 路径。
 
 ## Windows

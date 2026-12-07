@@ -196,6 +196,8 @@ $('#drawer-backdrop').addEventListener('click', () => setDrawer(false));
 $('#copy-replay').addEventListener('click', copyPosition);
 
 let replayStarted = false;
+const busyJob = job => ['running', 'cancelling', 'recovering', 'cleanup_pending'].includes(job?.status);
+let serviceDisconnected = false;
 function ensureReplayChrome() {
   document.body.classList.remove('course-reading');
   if (!replayStarted) {
@@ -207,8 +209,13 @@ function ensureReplayChrome() {
       if (document.body.classList.contains('course-reading')) return;
       try {
         state.job = await api('/api/job');
+        if (serviceDisconnected) {
+          state.config = await api('/api/config');
+          serviceDisconnected = false;
+          error('');
+        }
         jobUI();
-        if (activeJobId && state.job?.id === activeJobId && state.job.status !== 'running' && handledJobId !== activeJobId) {
+        if (activeJobId && state.job?.id === activeJobId && !busyJob(state.job) && handledJobId !== activeJobId) {
           handledJobId = activeJobId;
           const finished = state.job;
           if (finished.mode === 'sequence' && state.sequenceTrial?.jobId === finished.id) {
@@ -220,6 +227,7 @@ function ensureReplayChrome() {
             return;
           }
           await refresh();
+          if (!['completed', 'completed_with_deviations'].includes(finished.status)) return;
           const id = finished.new_run_ids?.[0];
           if (id) {
             const selected = state.report && viewCases(state.report.cases, state.tab, c => c.suite)[state.selected];
@@ -237,6 +245,8 @@ function ensureReplayChrome() {
           }
         }
       } catch (e) {
+        serviceDisconnected = true;
+        jobUI();
         error('本地服务连接已断开：' + e.message);
       }
     }, 1500);
@@ -627,6 +637,7 @@ async function runLessonTrial(button) {
   button.disabled = true;
   button.closest('.lesson-practice').querySelector('[role=status]').textContent = trial.message;
   try {
+    state.config = await api('/api/config');
     state.job = await api('/api/run', {method: 'POST', headers: {'Content-Type':'application/json','X-VMObserve-Token':state.config.token},
       body: JSON.stringify({mode, id: trial.from, pattern, cow_fraction: fraction?.value || '1/4', mib: Number(fraction?.dataset.mib || 16)})});
     activeJobId = trial.jobId = state.job.id;
@@ -642,7 +653,8 @@ async function finishLessonTrial(trial, job) {
   await refresh();
   const onSource = () => state.id === trial.from && state.tab === trial.tab && state.selected === trial.index && state.phase === trial.phase && !document.body.classList.contains('course-reading');
   if (!id || !['completed','completed_with_deviations'].includes(job.status)) {
-    trial.message = id ? '这次实验没有完成，原因见原始证据。' : '没有取回新记录。请确认实验环境已启动后再试。';
+    trial.message = ['cancelled', 'interrupted'].includes(job.status) ? '采集已中断，已保留日志和取回的记录，可重新采集。'
+      : id ? '这次实验没有完成，原因见原始证据。' : '没有取回新记录。请确认实验环境已启动后再试。';
     trial.failedRun = id;
     if (onSource()) render();
     return;
@@ -686,6 +698,7 @@ async function run(mode) {
     $('#run-sequence').disabled = true;
   }
   try {
+    state.config = await api('/api/config');
     state.job = await api('/api/run', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-VMObserve-Token': state.config.token },
@@ -706,7 +719,7 @@ async function run(mode) {
 function jobUI() {
   const job = state.job;
   const available = canCollect(state.config);
-  const running = job?.status === 'running';
+  const running = busyJob(job) || serviceDisconnected;
   if ($('[data-lesson-run]')) $('[data-lesson-run]').disabled = !available || running;
   $('#run').hidden = !available;
   $('#run').disabled = !available || running;
@@ -727,13 +740,29 @@ function jobUI() {
     button.disabled = true;
     button.textContent = '正在运行…';
   }
-  const showBanner = job && job.id === activeJobId && state.lessonTrial?.jobId !== job.id && !(state.tab === 'sequence' && job.mode === 'sequence');
+  const showBanner = Boolean(job);
   $('#job').hidden = !showBanner;
   if (!showBanner) return;
-  $('#job').innerHTML = job.status === 'running'
-    ? `正在 ${esc(job.target === 'openeuler-vm' ? 'openEuler 虚拟机' : job.target)} 上采集新数据${job.cow_fraction ? `（COW 比例 ${esc(job.cow_fraction)}）` : ''}… 完成前下方继续显示历史记录，跑完会自动切换。`
-    : `最近一次采集（${esc(job.id)}）：${esc(labels[job.status] || job.status)}${job.new_run_ids?.includes(state.id) ? ' · 当前页已是这份新结果' : ' · 当前页显示的是其他历史记录'}<details><summary>展开采集输出日志</summary><pre>${esc(job.log || job.error?.message || '')}</pre></details>`;
+  $('#job').innerHTML = `<span>采集任务 ${esc(job.id)} · ${esc(labels[job.status] || job.status)}</span>
+    ${job.status === 'running' ? `<button id="cancel-job" ${serviceDisconnected ? 'disabled' : ''}>取消采集</button>` : ''}
+    ${job.status === 'cleanup_pending' ? `<p>尚未确认进程清理。恢复实验环境的 SSH 连接后，重试恢复；确认前暂停新采集。</p><button id="recover-job">重试恢复</button>` : ''}
+    ${['cancelling', 'recovering'].includes(job.status) ? '<p>正在等待进程结束并保存原始记录，请稍候。</p>' : ''}
+    ${job.error?.message ? `<p>${esc(job.error.message)}</p>` : ''}
+    <details><summary>展开采集输出日志</summary><pre>${esc(job.log || '')}</pre></details>`;
 }
+
+$('#job').addEventListener('click', async event => {
+  const action = event.target.closest('#cancel-job, #recover-job');
+  if (!action || !state.job) return;
+  action.disabled = true;
+  const id = state.job.id;
+  try {
+    state.config = await api('/api/config');
+    state.job = await api(action.id === 'cancel-job' ? '/api/job/cancel' : '/api/job/recover', {
+      method: 'POST', headers: {'Content-Type':'application/json', 'X-VMObserve-Token':state.config.token}, body: JSON.stringify({id})});
+    jobUI();
+  } catch (e) { error(e.message); action.disabled = false; }
+});
 
 $('#runs').addEventListener('click', e => {
   const button = e.target.closest('[data-run]');

@@ -6,9 +6,11 @@ import os
 import platform
 from pathlib import Path
 import secrets
+import signal
 import subprocess
 import sys
 import threading
+import time
 from urllib.parse import parse_qs, urlparse
 
 from .common import configured_wsl_distro, execute, read_json, run_id, timestamp, write_json
@@ -17,6 +19,7 @@ from .export import csv_text, demand_pair_csv, demand_process_evidence, html_tex
 from .replay import load_run, read_evidence, recorded_environment, safe_child, validate_manifest
 from .runner import WORK
 from .systems import LABS
+from .jobs import ACTIVE, ServiceLease
 
 WEB = Path(__file__).parent / "web"
 
@@ -81,7 +84,7 @@ def experiment_args(mode, pattern="sparse", cow_fraction="all", group4_task="all
 
 
 class Workbench:
-    def __init__(self, executor, roots=None, run_dirs=()):
+    def __init__(self, executor, roots=None, run_dirs=(), jobs_root=None):
         self.executor = executor
         self.roots = roots if roots is not None else {"openeuler": WORK / "openeuler-vm/guest-runs", "local": WORK / "runs",
                                                        "example": WORK.parent / "examples"}
@@ -99,6 +102,10 @@ class Workbench:
         self.token = secrets.token_urlsafe(32)
         self.lock = threading.Lock()
         self.job = None
+        self.jobs_root = Path(jobs_root) if jobs_root is not None else WORK.parent / 'output/server-jobs'
+        self.cancel_event = threading.Event()
+        self.worker = None
+        self.closing = False
 
     def catalog(self):
         groups = [(group, root, sorted(root.glob("*"), reverse=True)) for group, root in self.roots.items()]
@@ -151,17 +158,24 @@ class Workbench:
             raise ValueError("unknown run")
         return path
 
-    def command(self, options, parent=None):
-        if self.executor == "openeuler-vm":
+    def command(self, options, parent=None, job_id=None, target=None, recovery=False):
+        if (target or self.executor) == "openeuler-vm":
             script = WORK / "openeuler-vm/retest.sh"
             if os.name == "nt":
                 def linux_path(path):
                     return subprocess.check_output(["wsl", "-d", configured_wsl_distro(), "--", "wslpath", "-a", Path(path).as_posix()], text=True, timeout=10).strip()
                 cmd = ["wsl", "-d", configured_wsl_distro(), "--", "bash", linux_path(script)]
+                if job_id:
+                    guard = linux_path(WORK / 'vmobserve/process_guard.py')
+                    state = linux_path(self.jobs_root / job_id / ('wsl-recovery-process.json' if recovery else 'wsl-process.json'))
+                    cmd = ['wsl', '-d', configured_wsl_distro(), '--', 'python3', '-u', guard,
+                           '--state', state, '--lease', '12', '--grace', '24', '--', 'bash', linux_path(script)]
                 if parent:
                     parent = linux_path(parent)
             else:
                 cmd = ["bash", str(script)]
+            if job_id:
+                cmd += ['--transport-id', job_id]
         else:
             cmd = [sys.executable, str(WORK / "run_all.py")]
         if parent:
@@ -179,31 +193,45 @@ class Workbench:
                     or not any(c["suite"] == "thp" for c in report["cases"])):
                 raise ValueError("recheck requires a verified v1 real execution; run a full experiment first")
         with self.lock:
-            if self.job and self.job["status"] == "running":
+            if self.closing:
+                raise RuntimeError('服务正在退出，不能启动新采集')
+            if self.job and self.job["status"] in ACTIVE:
                 raise RuntimeError("An experiment is already running")
-            folder = WORK.parent / "output/server-jobs" / run_id()
-            folder.mkdir(parents=True)
+            folder = self.jobs_root / run_id()
+            folder.mkdir(parents=True, exist_ok=False)
             self.job = {"id": folder.name, "status": "running", "mode": mode,
                         "started_at": timestamp(), "target": self.executor, "parent": identifier,
                         "pattern": pattern, "cow_fraction": cow_fraction if mode == "cow" else None}
             write_json(folder / "job.json", self.job)
-            threading.Thread(target=self._worker, args=(folder, options, parent), daemon=True).start()
+            self.cancel_event = threading.Event()
+            self.worker = threading.Thread(target=self._worker, args=(folder, options, parent), daemon=True)
+            self.worker.start()
             return dict(self.job)
 
     def _worker(self, folder, options, parent=None):
+        prepared = False
         try:
-            result = execute(self.command(options, parent), folder / "stdout.log", folder / "stderr.log", 1200)
+            command = self.command(options, parent, job_id=folder.name)
+            prepared = True
+            result = execute(command, folder / "stdout.log", folder / "stderr.log", 1200,
+                             cancel_event=self.cancel_event, state_path=folder / 'process.json', grace=24,
+                             heartbeat_stdin=os.name == 'nt' and self.executor == 'openeuler-vm')
         except Exception as exc:
-            result = {"status": "failed", "error": {"code": "job_start_failed", "message": str(exc)}}
+            result = {"status": "failed", "error": {"code": "job_start_failed", "message": str(exc)},
+                      "cleanup": {"status": "pending" if prepared else "confirmed"}}
+        self._finish(folder, result)
+
+    def _finish(self, folder, result, recovery_log=None):
         with self.lock:
+            requested = self.job.get('cancel_reason')
             self.job.update(result)
             self.job["finished_at"] = timestamp()
             # Both runners print the path of their own result; another terminal can run in parallel.
-            vm = self.executor == "openeuler-vm"
+            vm = self.job.get('target', self.executor) == "openeuler-vm"
             prefix = "EVIDENCE_DIRECTORY=" if vm else "RUN_DIRECTORY="
             stdout = folder / "stdout.log"
-            names = [Path(line[len(prefix):]).name for line in stdout.read_text(encoding="utf-8", errors="replace").splitlines()
-                     if line.startswith(prefix)] if stdout.exists() else []
+            text = '\n'.join(p.read_text(encoding='utf-8', errors='replace') for p in (stdout, recovery_log) if p and p.exists())
+            names = [Path(line[len(prefix):]).name for line in text.splitlines() if line.startswith(prefix)]
             group = "openeuler" if vm else "local"
             reports = {}
             for name in names:
@@ -218,9 +246,111 @@ class Workbench:
             if (result.get("status") == "failed" and result.get("exit_code") == 3 and
                     list(reports.values()) == ["completed_with_deviations"]):
                 self.job.update(status="completed_with_deviations", error=None)
+            cleanup = result.get('cleanup', {'status': 'pending'})
+            if vm:
+                transfer = WORK / 'openeuler-vm/transfers' / folder.name / 'transfer.json'
+                if transfer.exists():
+                    try:
+                        metadata = read_json(transfer)
+                        self.job['transport'] = metadata
+                        if metadata.get('cleanup', {}).get('status') != 'confirmed':
+                            cleanup = {'status': 'pending'}
+                    except (OSError, ValueError):
+                        cleanup = {'status': 'pending'}
+            self.job['cleanup'] = cleanup
+            if cleanup['status'] != 'confirmed':
+                self.job.update(status='cleanup_pending', error={'code':'cleanup_pending', 'message':'进程清理尚未确认，请恢复连接后重试恢复'})
+            elif requested:
+                self.job.update(status='cancelled', error={'code':requested, 'message':'采集已取消；已保留日志和取回的原始记录'})
+            elif result.get('process', {}).get('reason') in ('owner_exited', 'lease_expired'):
+                self.job.update(status='interrupted', error={'code':'service_interrupted', 'message':'服务意外退出；已确认进程清理，保留部分记录'})
             # Failed transport stdout/stderr are visible as errors, never substituted with old success.
             self.job["log"] = "\n".join(p.read_text(encoding="utf-8", errors="replace")[-10000:] for p in (folder / "stdout.log", folder / "stderr.log") if p.exists())
             write_json(folder / "job.json", self.job)
+
+    def cancel(self, identifier, reason='user_cancelled'):
+        with self.lock:
+            if not self.job or self.job['id'] != identifier:
+                raise RuntimeError('任务已变化，请刷新后再操作')
+            if self.job['status'] not in ACTIVE:
+                return dict(self.job)
+            self.job.update(status='cancelling' if self.job['status'] != 'cleanup_pending' else 'cleanup_pending', cancel_reason=reason)
+            write_json(self.jobs_root / identifier / 'job.json', self.job)
+            self.cancel_event.set()
+            return dict(self.job)
+
+    def recover(self):
+        candidates = []
+        for path in sorted(self.jobs_root.glob('*/job.json'), reverse=True):
+            try:
+                job = read_json(path)
+                if job['id'] == path.parent.name:
+                    candidates.append(job)
+            except (OSError, ValueError, KeyError, TypeError):
+                continue
+        self.job = next((j for j in candidates if j.get('status') in ACTIVE), candidates[0] if candidates else None)
+        if self.job and self.job['status'] in ACTIVE:
+            if not (self.jobs_root / self.job['id'] / 'process.json').exists():
+                self.job.update(status='interrupted', cleanup={'status':'unknown'},
+                                error={'code':'legacy_interrupted', 'message':'旧任务未保存进程清理收据，不按成功处理'})
+                write_json(self.jobs_root / self.job['id'] / 'job.json', self.job)
+            else:
+                self.retry_recovery(self.job['id'])
+
+    def retry_recovery(self, identifier):
+        with self.lock:
+            if not self.job or self.job['id'] != identifier:
+                raise RuntimeError('任务已变化，请刷新后再操作')
+            if self.worker and self.worker.is_alive():
+                raise RuntimeError('任务仍在停止或恢复中')
+            if self.job['status'] not in ACTIVE:
+                return dict(self.job)
+            self.job['status'] = 'recovering'
+            self.cancel_event = threading.Event()
+            write_json(self.jobs_root / identifier / 'job.json', self.job)
+            self.worker = threading.Thread(target=self._recover_worker, args=(self.jobs_root / identifier,), daemon=True)
+            self.worker.start()
+            return dict(self.job)
+
+    def _recover_worker(self, folder):
+        deadline = time.monotonic() + 30
+        state = {}
+        while time.monotonic() < deadline:
+            try:
+                states = [read_json(path) for path in (folder/'process.json', folder/'wsl-process.json', folder/'wsl-recovery-process.json') if path.exists()]
+                state = next((s for s in states if s.get('status') in ('starting','running','stopping')), states[0] if states else {})
+                if state and state.get('status') not in ('starting', 'running', 'stopping'):
+                    break
+            except (OSError, ValueError):
+                pass
+            time.sleep(.1)
+        result = dict(status=state.get('status', 'interrupted'), exit_code=state.get('exit_code'), process=state,
+                      cleanup=state.get('cleanup', {'status':'pending'}))
+        recovery_log = None
+        if self.job['target'] == 'openeuler-vm':
+            transfer = WORK / 'openeuler-vm/transfers' / folder.name / 'transfer.json'
+            if transfer.exists():
+                recovery_log = folder / ('recovery-' + run_id() + '.log')
+                result = execute(self.command(['--recover-transfer', folder.name], target='openeuler-vm', job_id=folder.name, recovery=True), recovery_log,
+                                 recovery_log.with_suffix('.stderr.log'), 70, cancel_event=self.cancel_event,
+                                 state_path=folder / 'recovery-process.json', grace=24, heartbeat_stdin=os.name == 'nt')
+                if result.get('cleanup', {}).get('status') == 'confirmed':
+                    result['status'] = 'interrupted'
+                    result['error'] = {'code':'transport_interrupted', 'message':'SSH 或服务已中断；已确认进程清理并保留取回的记录'}
+        self._finish(folder, result, recovery_log)
+
+    def close(self):
+        with self.lock:
+            self.closing = True
+            active = self.job and self.job['status'] in ACTIVE
+        if active:
+            self.cancel(self.job['id'], 'service_shutdown')
+        if self.worker:
+            self.worker.join(timeout=35)
+            if self.worker.is_alive():
+                with self.lock:
+                    self.job.update(status='cleanup_pending', cleanup={'status':'pending'})
+                    write_json(self.jobs_root / self.job['id'] / 'job.json', self.job)
 
 
 def handler_for(app):
@@ -307,13 +437,17 @@ def handler_for(app):
             origin = self.headers.get("Origin")
             if origin and origin != f"http://{self.headers['Host']}":
                 return self.send({"error": "cross-origin actions prohibited"}, code=403)
-            if self.path != "/api/run":
+            if self.path not in ('/api/run', '/api/job/cancel', '/api/job/recover'):
                 return self.send({"error": "not found"}, code=404)
             try:
                 size = int(self.headers.get("Content-Length", "0"))
                 if not 0 < size < 4096:
                     raise ValueError("invalid request length")
                 data = json.loads(self.rfile.read(size))
+                if self.path == '/api/job/cancel':
+                    return self.send(app.cancel(data.get('id')), code=202)
+                if self.path == '/api/job/recover':
+                    return self.send(app.retry_recovery(data.get('id')), code=202)
                 return self.send(app.start(data.get("mode"), data.get("id"), data.get("pattern", "sparse"),
                                            data.get("cow_fraction", "all"), data.get("group4_task", "all"), data.get("mib", 16)), code=202)
             except RuntimeError as exc:
@@ -329,17 +463,33 @@ def main(argv=None):
     parser.add_argument("--executor", choices=("local", "openeuler-vm"), default=default_executor())
     parser.add_argument("--run-dir", type=Path, action="append", default=[],
                         help="add an exact run directory to read-only replay; may be repeated")
+    parser.add_argument('--jobs-dir', type=Path, default=WORK.parent / 'output/server-jobs',
+                        help='task journal owned by one service; isolate this directory for tests')
     args = parser.parse_args(argv)
+    lease = None
     try:
-        app = Workbench(args.executor, run_dirs=args.run_dir)
-    except (OSError, ValueError) as exc:
+        lease = ServiceLease(args.jobs_dir)
+        app = Workbench(args.executor, run_dirs=args.run_dir, jobs_root=args.jobs_dir)
+        server = WorkbenchHTTPServer(("127.0.0.1", args.port), handler_for(app))
+        app.recover()
+    except (OSError, ValueError, RuntimeError) as exc:
+        if lease:
+            lease.close()
         parser.error(str(exc))
-    server = WorkbenchHTTPServer(("127.0.0.1", args.port), handler_for(app))
     print(f"Local workbench: http://127.0.0.1:{server.server_port} (executor: {args.executor})", flush=True)
+    def stop(*_):
+        raise KeyboardInterrupt
+    previous = {sig: signal.signal(sig, stop) for sig in (signal.SIGTERM, signal.SIGINT)}
     try:
         server.serve_forever()
     except KeyboardInterrupt:
         pass
     finally:
+        for sig in previous:
+            signal.signal(sig, signal.SIG_IGN)
+        app.close()
         server.server_close()
+        lease.close()
+        for sig, handler in previous.items():
+            signal.signal(sig, handler)
     return 0

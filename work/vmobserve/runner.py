@@ -8,7 +8,7 @@ import shutil
 import sys
 
 from . import SCHEMA_VERSION, __version__
-from .common import digest, execute, run_id, timestamp, write_json
+from .common import cancellation_requested, cancellation_signals, digest, execute, run_id, timestamp, write_json
 from .cow import COW_CHOICES, cow_fractions
 from .diagnosis import diagnose
 from .evidence import parse_case, validate_measurements
@@ -178,8 +178,10 @@ def run(args):
               "builds": {}, "cases": [], "error": None, "related_run": None,
               "scope": "Mechanism/function verification; no hardware performance inference, especially under QEMU TCG."}
     def checkpoint():
+        if report['status'] == 'running' and cancellation_requested():
+            raise KeyboardInterrupt
         write_json(out / "report.json", report)
-    checkpoint()
+    write_json(out / 'report.json', report)
     print(f"RUN_DIRECTORY={out}", flush=True)
     try:
         if args.recheck_from:
@@ -196,6 +198,8 @@ def run(args):
             if args.recheck_kind == "process":
                 args.thp, args.thp_process = "on", "pair"
         for src, relative in source_entries():
+            if cancellation_requested():
+                raise KeyboardInterrupt
             if getattr(args, "student_source", None) and relative.as_posix() == STUDENT:
                 src = args.student_source.resolve()
             target = out / "source" / relative
@@ -326,6 +330,9 @@ def run(args):
         return (0 if report["status"] == "completed" else 3 if report["status"] == "completed_with_deviations" else 1), out
     except KeyboardInterrupt:
         report.update(status="cancelled", error={"code": "interrupted", "message": "Interrupted; partial evidence retained"})
+        for case in report['cases']:
+            if case['status'] == 'running':
+                case.update(status='cancelled', error=report['error'])
         return 130, out
     except Exception as exc:
         report.update(status="failed", error={"code": "runner_error", "message": f"{type(exc).__name__}: {exc}"})
@@ -387,5 +394,6 @@ def main(argv=None):
         result = check_collection(args)
         print(json.dumps(result, indent=2))
         return 0 if result["status"] == "ready" else 2
-    code, _ = run(args)
+    with cancellation_signals():
+        code, _ = run(args)
     return code

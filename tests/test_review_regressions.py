@@ -166,7 +166,7 @@ class ReviewRegressions(unittest.TestCase):
                     (root / "new").mkdir()
                     write_json(root / "new/report.json", {"status": run_status})
                     (root / "stdout.log").write_text(f"RUN_DIRECTORY={root / 'new'}\n", encoding="utf-8")
-                result = {"status": "failed", "exit_code": code,
+                result = {"status": "failed", "exit_code": code, "cleanup": {"status": "confirmed"},
                           "error": {"code": "process_exit", "message": f"exit status {code}"}}
                 with patch("vmobserve.server.execute", return_value=result):
                     app._worker(root, [])
