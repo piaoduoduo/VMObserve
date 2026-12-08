@@ -1,6 +1,6 @@
 import { directory, viewCases } from './curriculum.js';
 import { labels, loadOriginalPs, kib, table } from './ui.js';
-import { mergeWorksheetArchive, matchWorksheetEvidence, worksheetDraftId } from './worksheet-archive.js';
+import { mergeWorksheetArchive, matchWorksheetEvidence, worksheetBackupDrafts, worksheetBackupSchema, worksheetDraftId, worksheetHasDraft, worksheetHasText } from './worksheet-archive.js';
 
 const $ = s => document.querySelector(s);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -30,12 +30,8 @@ function formValues() {
   return Object.fromEntries(Object.entries(fields).map(([name, selector]) => [name, $(selector).value]));
 }
 
-function hasText(draft) {
-  return Object.keys(fields).some(name => typeof draft?.[name] === 'string' && draft[name].trim());
-}
-
 function updateRecovery() {
-  $('#restore-unbound').hidden = draftId === 'unbound' || !hasText(notes.drafts.unbound) || hasText(formValues());
+  $('#restore-unbound').hidden = draftId === 'unbound' || !worksheetHasText(notes.drafts.unbound) || worksheetHasText(formValues());
 }
 
 function showDraft(draft) {
@@ -163,11 +159,11 @@ async function resolveWorksheetEvidence(evidence) {
   throw failure || new Error('当前工作台没有这份完整实测。笔记已保留，可继续查看和导出。');
 }
 
-async function openWorksheet(evidence) {
+async function openWorksheet(evidence, phase = evidence.phase) {
   const id = await resolveWorksheetEvidence(evidence);
   persist();
   const query = new URLSearchParams({run: id, case: evidence.case_id});
-  if (evidence.phase) query.set('phase', evidence.phase);
+  if (phase) query.set('phase', phase);
   if (verification) query.set('verification', '1');
   location.assign('/lesson?' + query + '#case-observation');
 }
@@ -181,19 +177,45 @@ function restoreWorksheetDraft(value) {
   $('#undo-worksheet-restore').hidden = false;
 }
 
+function worksheetTextPreview(value) {
+  const labels = {prediction:'预测', explanation:'解释', result_notes:'结果', own_trial:'自己的实验', extension:'拓展'};
+  return `<dl>${Object.entries(labels).filter(([name]) => typeof value[name] === 'string' && value[name].trim()).map(([name, label]) =>
+    `<dt>${esc(label)}</dt><dd>${esc(value[name])}</dd>`).join('')}</dl>`;
+}
+
 function renderWorksheetLibrary() {
+  const drafts = Object.entries(notes.drafts).filter(([id, draft]) => id !== draftId && worksheetHasDraft(draft))
+    .sort(([, a], [, b]) => String(b.updated_at || '').localeCompare(String(a.updated_at || '')));
+  $('#worksheet-draft-entries').innerHTML = drafts.length ? `<ul>${drafts.slice(0, 100).map(([id, draft]) => {
+    const evidence = draft.evidence;
+    const caseName = evidence?.case_id || (id === 'unbound' ? '未引用实测的草稿' : '早期案例草稿');
+    return `<li><strong>${esc(caseName)}</strong>${evidence ? ` · ${esc(evidence.run_id)}` : ''}
+      ${draft.phase ? ` · ${esc(draft.phase)}` : ''}
+      ${evidence ? `<button type="button" data-worksheet-draft="${esc(id)}">打开草稿</button>`
+        : ' · 缺少可跳转的原报告引用'}
+      ${worksheetHasText(draft) ? `<details><summary>预览草稿</summary>${worksheetTextPreview(draft)}</details>` : ''}</li>`;
+  }).join('')}</ul>${drafts.length > 100 ? '<p>显示最近 100 份；完整备份包含全部草稿。</p>' : ''}`
+    : '<p class="detail-copy">当前没有其他案例的草稿。</p>';
   const records = notes.records.map((record, index) => ({record, index})).reverse().slice(0, 100);
   $('#worksheet-entries').innerHTML = records.length ? records.map(({record, index}) => {
     const evidence = record.evidence;
     const same = evidence && worksheetDraftId(evidence) === draftId;
     return `<article class="note-card"><p><strong>${esc(evidence?.case_id || '旧笔记')}</strong> · ${esc(evidence?.phase || '整组六步')}</p>
       <p class="detail-copy">${esc(evidence?.run_id)} · ${esc(record.saved_at)}</p>
-      <dl>${Object.entries(fields).map(([name]) => `<dt>${esc({prediction:'预测',explanation:'解释',result_notes:'结果',own_trial:'自己的实验',extension:'拓展'}[name])}</dt><dd>${esc(record[name])}</dd>`).join('')}</dl>
+      ${worksheetTextPreview(record)}
       <div class="actions">${evidence ? `<button data-worksheet-open="${index}">打开对应案例</button>` : ''}
       ${same ? `<button data-worksheet-restore="${index}">复制到当前草稿</button>` : ''}</div></article>`;
   }).join('') + (notes.records.length > 100 ? '<p>显示最近 100 条；导出仍包含全部已保存回答。</p>' : '')
     : '<p class="detail-copy">还没有已保存的课程笔记。</p>';
 }
+
+$('#worksheet-draft-entries').addEventListener('click', async event => {
+  const button = event.target.closest('[data-worksheet-draft]');
+  const evidence = notes.drafts[button?.dataset.worksheetDraft]?.evidence;
+  if (!evidence) return;
+  try { await openWorksheet(evidence); }
+  catch (error) { $('#import-status').textContent = error.message; }
+});
 
 $('#worksheet-entries').addEventListener('click', async event => {
   const open = event.target.closest('[data-worksheet-open]');
@@ -235,20 +257,25 @@ $('#worksheet-file').addEventListener('change', async event => {
     const base = {records: [...(local.records || []), ...notes.records], drafts: {...notes.drafts, ...local.drafts}};
     base.drafts[draftId] = {...formValues(), phase: $('#lesson-phase')?.value || '', evidence: binding()};
     const merged = mergeWorksheetArchive(base, archive, answerOrigin);
+    const activeRestored = merged.restoredDrafts.includes(draftId);
     if (selectedCase && merged.draftId === draftId) matchWorksheetEvidence(report, merged.evidence);
+    if (selectedCase && activeRestored && merged.draftId !== draftId) {
+      const evidence = merged.notes.drafts[draftId].evidence;
+      if (evidence) matchWorksheetEvidence(report, evidence);
+    }
     // One storage write: a rejected file or quota failure leaves existing notes intact.
     localStorage.setItem(key, JSON.stringify(merged.notes));
     Object.assign(notes, merged.notes);
     restoreBackup = null;
     $('#undo-worksheet-restore').hidden = true;
-    if (merged.draftId === draftId && !merged.keptDraft) {
+    if (activeRestored) {
       showDraft(notes.drafts[draftId]);
       if (selectedCase) { $('#lesson-phase').value = notes.drafts[draftId].phase; syncObservation(); }
     }
     importedEvidence = merged.evidence;
     $('#open-imported').hidden = !importedEvidence;
     updateRecovery();
-    $('#import-status').textContent = `导入完成：新增 ${merged.addedRecords} 条回答，跳过 ${merged.duplicates} 条重复回答；${merged.keptDraft ? '保留本地已有草稿。' : '已恢复文件中的草稿。'} 返回实验时会核对原报告。`;
+    $('#import-status').textContent = `导入完成：新增 ${merged.addedRecords} 条回答，跳过 ${merged.duplicates} 条重复回答；恢复 ${merged.restoredDrafts.length} 份草稿，保留本地 ${merged.keptDrafts} 份草稿。 返回实验时会核对原报告。`;
     renderWorksheetLibrary();
   } catch (error) {
     $('#import-status').textContent = ['QuotaExceededError', 'SecurityError'].includes(error.name)
@@ -257,28 +284,33 @@ $('#worksheet-file').addEventListener('change', async event => {
 });
 $('#open-imported').addEventListener('click', async () => {
   if (!importedEvidence) return;
-  try { await openWorksheet(importedEvidence); }
+  const phase = notes.drafts[worksheetDraftId(importedEvidence)]?.phase ?? importedEvidence.phase;
+  try { await openWorksheet(importedEvidence, phase); }
   catch (error) { $('#import-status').textContent = error.message; }
 });
 
-$('#export-notes').addEventListener('click', () => {
+function exportWorksheet(fullBackup = false) {
   persist();
   const blob = new Blob([JSON.stringify({
-    schema_version: 'vmobserve.worksheet/v1',
+    schema_version: fullBackup ? worksheetBackupSchema : 'vmobserve.worksheet/v1',
     answer_origin: answerOrigin,
     assessment: 'not_graded',
     exported_at: new Date().toISOString(),
     ...formValues(),
     updated_at: notes.drafts[draftId].updated_at,
     records: notes.records,
-    draft_selected_evidence: binding()
+    draft_selected_evidence: binding(),
+    ...(fullBackup ? {other_drafts: worksheetBackupDrafts(notes.drafts, draftId)} : {})
   }, null, 2)], { type: 'application/json' });
   const link = document.createElement('a');
   link.href = URL.createObjectURL(blob);
-  link.download = 'vmobserve-learning-notes.json';
+  link.download = fullBackup ? 'vmobserve-worksheet-backup.json' : 'vmobserve-learning-notes.json';
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
-});
+}
+
+$('#export-notes').addEventListener('click', () => exportWorksheet());
+$('#backup-worksheet').addEventListener('click', () => exportWorksheet(true));
 
 try {
   const saved = localStorage.getItem(key);
@@ -286,7 +318,7 @@ try {
     const parsed = JSON.parse(saved);
     if (Array.isArray(parsed.records)) notes.records = parsed.records;
     if (parsed.drafts && typeof parsed.drafts === 'object' && !Array.isArray(parsed.drafts)) notes.drafts = parsed.drafts;
-    else if (hasText(parsed)) notes.drafts.unbound = parsed;
+    else if (worksheetHasText(parsed)) notes.drafts.unbound = parsed;
   }
 } catch (e) {
   $('#save-status').textContent = '读取之前的草稿时遇到格式问题，未清除原有内容。';

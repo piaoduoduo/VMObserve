@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {matchWorksheetEvidence, mergeWorksheetArchive, worksheetDraftId} from '../work/vmobserve/web/worksheet-archive.js';
+import {matchWorksheetEvidence, mergeWorksheetArchive, worksheetBackupDrafts, worksheetBackupSchema, worksheetDraftId} from '../work/vmobserve/web/worksheet-archive.js';
 
 const text = {prediction: '先预测', explanation: '依据原文解释', result_notes: '读数', own_trial: '', extension: ''};
 const evidence = {selected_record: 'local--original', run_id: 'original', case_id: 'course-256-2',
@@ -37,7 +37,7 @@ test('repeated imports deduplicate records even when JSON key order differs and 
   const result = mergeWorksheetArchive(local, file, 'learner_notes');
   assert.equal(result.addedRecords, 0);
   assert.equal(result.duplicates, 1);
-  assert.equal(result.keptDraft, true);
+  assert.equal(result.keptDrafts, 1);
   assert.equal(result.notes.drafts[worksheetDraftId(evidence)].prediction, '本地尚未导出的修改');
 });
 
@@ -50,6 +50,34 @@ test('import does not attach an unbound legacy draft or another case to the curr
   assert.equal(result.draftId, 'unbound');
   assert.equal(result.notes.drafts.unbound.prediction, text.prediction);
   assert.equal(result.notes.drafts[worksheetDraftId(evidence)].prediction, '当前案例草稿');
+});
+
+test('complete backup restores multiple cases and preserves local text and legacy draft identities', () => {
+  const otherEvidence = {...evidence, case_id: 'course-1-1', requested_kib: 1, phase: 'allocated'};
+  const legacyId = worksheetDraftId({...evidence, case_id: 'legacy-case'});
+  const currentId = worksheetDraftId(evidence), otherId = worksheetDraftId(otherEvidence);
+  const local = empty();
+  local.drafts[currentId] = {...text, phase: 'write_half', evidence};
+  local.drafts[otherId] = {...text, prediction: '小块草稿', phase: 'allocated', evidence: otherEvidence};
+  local.drafts[legacyId] = {prediction: '旧草稿', phase: 'write_all'};
+  local.drafts.unbound = {prediction: '尚未选实验'};
+  const file = {...archive(), schema_version: worksheetBackupSchema, other_drafts: worksheetBackupDrafts(local.drafts, currentId)};
+  assert.deepEqual(Object.keys(file.other_drafts), [otherId, legacyId, 'unbound']);
+
+  const fresh = mergeWorksheetArchive(empty(), file, 'learner_notes');
+  assert.equal(fresh.restoredDrafts.length, 4);
+  assert.equal(fresh.notes.drafts[otherId].prediction, '小块草稿');
+  assert.equal(fresh.notes.drafts[legacyId].phase, 'write_all');
+  assert.equal(fresh.notes.drafts.unbound.prediction, '尚未选实验');
+
+  fresh.notes.drafts[otherId].prediction = '本机修改';
+  const again = mergeWorksheetArchive(fresh.notes, file, 'learner_notes');
+  assert.equal(again.restoredDrafts.length, 0);
+  assert.equal(again.keptDrafts, 4);
+  assert.equal(again.notes.drafts[otherId].prediction, '本机修改');
+
+  file.other_drafts[otherId].evidence.case_id = 'wrong-case';
+  assert.throws(() => mergeWorksheetArchive(empty(), file, 'learner_notes'));
 });
 
 test('wrong archive types, origins and malformed bindings are rejected before merging', () => {

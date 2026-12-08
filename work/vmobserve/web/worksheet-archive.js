@@ -1,4 +1,5 @@
 // Course worksheet archives retain the original evidence; importing never rebinds an answer.
+export const worksheetBackupSchema = 'vmobserve.worksheet-backup/v1';
 export const worksheetFields = ['prediction', 'explanation', 'result_notes', 'own_trial', 'extension'];
 const phases = new Set(['before_alloc', 'allocated', 'write_quarter', 'write_half', 'write_all', 'freed']);
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -39,9 +40,35 @@ function validateText(value) {
       && value[field].length <= 100000)) fail();
 }
 
+function validDraftId(id) {
+  if (id === 'unbound') return true;
+  if (!id.startsWith('evidence:')) return false;
+  try {
+    const identity = JSON.parse(id.slice('evidence:'.length));
+    return Array.isArray(identity) && identity.length === 2 && hash(identity[0]) && name(identity[1])
+      && worksheetDraftId({report_sha256: identity[0], case_id: identity[1]}) === id;
+  } catch {
+    return false;
+  }
+}
+
+export function worksheetHasDraft(value) {
+  return worksheetHasText(value) || phases.has(value?.phase);
+}
+
+export function worksheetBackupDrafts(drafts, currentId) {
+  return Object.fromEntries(Object.entries(drafts)
+    .filter(([id, draft]) => id !== currentId && worksheetHasDraft(draft))
+    .map(([id, draft]) => [id, {
+      ...Object.fromEntries(worksheetFields.map(field => [field, draft[field] ?? ''])),
+      phase: draft.phase || '', evidence: draft.evidence ?? null, updated_at: draft.updated_at
+    }]));
+}
+
 export function mergeWorksheetArchive(notes, archive, origin) {
-  if (!object(archive) || archive.schema_version !== 'vmobserve.worksheet/v1') {
-    throw new Error('这不是课程笔记文件，请选择“导出笔记交给老师”生成的 JSON。');
+  const backup = archive?.schema_version === worksheetBackupSchema;
+  if (!object(archive) || (!backup && archive.schema_version !== 'vmobserve.worksheet/v1')) {
+    throw new Error('这不是课程笔记文件，请选择工作台导出的课程笔记或完整备份 JSON。');
   }
   if (archive.answer_origin !== origin || archive.assessment !== 'not_graded') {
     throw new Error('个人课程笔记与界面检查笔记分别导入，请切换到对应页面。');
@@ -55,6 +82,20 @@ export function mergeWorksheetArchive(notes, archive, origin) {
         || typeof record.saved_at !== 'string' || !Number.isFinite(Date.parse(record.saved_at))) fail();
     validateEvidence(record.evidence);
   }
+  const evidence = archive.draft_selected_evidence;
+  const id = worksheetDraftId(evidence);
+  const otherDrafts = backup ? archive.other_drafts : {};
+  if ((!backup && 'other_drafts' in archive) || !object(otherDrafts) || Object.keys(otherDrafts).length > 9999) fail();
+  for (const [key, draft] of Object.entries(otherDrafts)) {
+    if (key === id || !validDraftId(key)) fail();
+    validateText(draft);
+    if (draft.phase !== '' && !phases.has(draft.phase)) fail();
+    if (draft.evidence !== null) {
+      validateEvidence(draft.evidence);
+      if (worksheetDraftId(draft.evidence) !== key || (draft.evidence.phase || '') !== draft.phase) fail();
+    }
+  }
+
   // Prepare the entire replacement before the caller performs one atomic localStorage write.
   const next = clone(notes);
   next.records = [...new Map(next.records.map(record => [stable(record), record])).values()];
@@ -68,15 +109,24 @@ export function mergeWorksheetArchive(notes, archive, origin) {
     addedRecords++;
   }
   if (next.records.length > 10000) throw new Error('合并后超过 10,000 条课程笔记，未导入任何内容。');
-  const evidence = archive.draft_selected_evidence;
-  const id = worksheetDraftId(evidence);
-  const keptDraft = worksheetHasText(next.drafts[id]);
-  if (!keptDraft) {
-    next.drafts[id] = {...Object.fromEntries(worksheetFields.map(field => [field, archive[field]])),
-      phase: evidence?.phase || '', evidence: clone(evidence),
-      updated_at: typeof archive.updated_at === 'string' ? archive.updated_at : archive.exported_at};
+  const current = {...Object.fromEntries(worksheetFields.map(field => [field, archive[field]])),
+    phase: evidence?.phase || '', evidence,
+    updated_at: typeof archive.updated_at === 'string' ? archive.updated_at : archive.exported_at};
+  const restoredDrafts = [];
+  let keptDrafts = 0;
+  for (const [key, draft] of [[id, current], ...Object.entries(otherDrafts)]) {
+    if (!worksheetHasDraft(draft)) continue;
+    if (worksheetHasText(next.drafts[key]) || (!worksheetHasText(draft) && worksheetHasDraft(next.drafts[key]))) {
+      keptDrafts++;
+      continue;
+    }
+    next.drafts[key] = {...Object.fromEntries(worksheetFields.map(field => [field, draft[field]])),
+      phase: draft.phase, evidence: clone(draft.evidence),
+      updated_at: typeof draft.updated_at === 'string' ? draft.updated_at : undefined};
+    restoredDrafts.push(key);
   }
-  return {notes: next, addedRecords, duplicates, keptDraft, draftId: id, evidence};
+  if (Object.keys(next.drafts).length > 10000) throw new Error('合并后超过 10,000 份草稿，未导入任何内容。');
+  return {notes: next, addedRecords, duplicates, keptDrafts, restoredDrafts, draftId: id, evidence};
 }
 
 export function matchWorksheetEvidence(report, evidence) {

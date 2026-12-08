@@ -268,8 +268,23 @@ class ServerTests(unittest.TestCase):
                     write_json(file, notes)
                     with self.assertRaisesRegex(ValueError, message):
                         verify_worksheet_file(file, [renamed])
+            backup_id = "evidence:" + json.dumps([evidence["report_sha256"], evidence["case_id"]], separators=(",", ":"))
             notes["records"] = []
             notes["draft_selected_evidence"] = None
+            legacy_id = "evidence:" + json.dumps([evidence["report_sha256"], "legacy-course"], separators=(",", ":"))
+            notes["schema_version"] = "vmobserve.worksheet-backup/v1"
+            notes["other_drafts"] = {backup_id: {"phase": "write_quarter", "evidence": evidence},
+                                     legacy_id: {"phase": "", "evidence": None}}
+            write_json(file, notes)
+            backup = verify_worksheet_file(file, [renamed])
+            self.assertEqual(backup["drafts_without_evidence"], 1)
+            self.assertEqual(backup["bindings"][0]["stage_readings"], saved["stage_readings"])
+            notes["other_drafts"][backup_id]["phase"] = "write_half"
+            write_json(file, notes)
+            with self.assertRaisesRegex(ValueError, "backup draft 1: draft stage mismatch"):
+                verify_worksheet_file(file, [renamed])
+            del notes["other_drafts"]
+            notes["schema_version"] = "vmobserve.worksheet/v1"
             write_json(file, notes)
             with self.assertRaisesRegex(ValueError, "no evidence bindings"):
                 verify_worksheet_file(file, [renamed])

@@ -91,11 +91,15 @@ python3 -B work/run_all.py --suite course --course-code student --student-source
     <button id="open-imported" hidden>打开导入草稿对应的实验</button>
     <button id="undo-worksheet-restore" hidden>撤销这次草稿替换</button>
     <details id="worksheet-library" class="secondary-fold">
-      <summary>查看已保存的课程笔记</summary>
+      <summary>查看课程笔记和其他草稿</summary>
+      <h3>其他案例的草稿</h3>
+      <div id="worksheet-draft-entries"></div>
+      <button type="button" id="backup-worksheet">备份全部草稿和笔记</button>
+      <h3>已保存的回答</h3>
       <div id="worksheet-entries"></div>
     </details>
     <p class="detail-copy">本机浏览器按实验案例保存草稿。刷新后会恢复所选阶段，保存回答时会一并记下对应证据。</p>
-    <p class="detail-copy">导出包含已保存回答和当前草稿。导入会合并回答、跳过重复项，并保留本地已有草稿；换浏览器或端口后可用同一文件恢复。返回实验仍需工作台有对应的完整实测记录。</p>
+    <p class="detail-copy">交给老师的文件包含已保存回答和当前草稿。换浏览器或端口时，请用「备份全部草稿和笔记」。两种文件都可导入，返回实验还需要对应的完整实测记录。</p>
   </section>
 </main>
 </div>

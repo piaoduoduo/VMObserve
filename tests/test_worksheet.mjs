@@ -175,7 +175,53 @@ test('worksheet preserves phase, isolates attempts and offers explicit legacy re
     element('#prediction').listeners.input();
     await importFile(archive);
     assert.equal(element('#prediction').value, '保留本地修改');
-    assert.match(element('#import-status').textContent, /新增 0.*跳过 1.*保留本地/);
+    assert.match(element('#import-status').textContent, /新增 0.*跳过 1.*保留本地 1 份/);
+    const bigger = {...evidence, case_id: 'course-16384', requested_kib: 16384, phase: 'write_all'};
+    const biggerId = 'evidence:' + JSON.stringify([bigger.report_sha256, bigger.case_id]);
+    const backup = {...archive, schema_version: 'vmobserve.worksheet-backup/v1', other_drafts: {
+      [biggerId]: {
+        ...answer, prediction: '大块预判草稿', phase: 'write_all', evidence: bigger
+      }
+    }};
+    await importFile(backup);
+    assert.match(element('#worksheet-draft-entries').innerHTML, /course-16384.*test-run[\s\S]*write_all[\s\S]*打开草稿/);
+    await open(16384, '', true);
+    assert.equal(element('#prediction').value, '大块预判草稿');
+    assert.equal(element('#lesson-phase').value, 'write_all');
+    await open(1, '', true);
+    assert.equal(element('#prediction').value, '保留本地修改');
+    element('#lesson-phase').value = 'write_quarter';
+    await element('#lesson-phase').listeners.change();
+    await importFile(backup);
+    let reopened;
+    location.assign = href => { reopened = new URL(href, location); };
+    await element('#open-imported').listeners.click();
+    assert.equal(reopened.searchParams.get('phase'), 'write_quarter');
+    assert.equal(reopened.searchParams.get('case'), 'course-1');
+
+    const originalCreate = URL.createObjectURL;
+    const originalCreateElement = document.createElement;
+    let content, fileName;
+    URL.createObjectURL = blob => { content = blob; return originalCreate(blob); };
+    document.createElement = () => ({click() { fileName = this.download; }});
+    try {
+      element('#export-notes').listeners.click();
+      assert.equal(fileName, 'vmobserve-learning-notes.json');
+      const teacherFile = JSON.parse(await content.text());
+      assert.equal(teacherFile.schema_version, 'vmobserve.worksheet/v1');
+      assert.equal(teacherFile.other_drafts, undefined);
+      assert.equal(teacherFile.prediction, '保留本地修改');
+      element('#backup-worksheet').listeners.click();
+      assert.equal(fileName, 'vmobserve-worksheet-backup.json');
+      const fullFile = JSON.parse(await content.text());
+      assert.equal(fullFile.schema_version, 'vmobserve.worksheet-backup/v1');
+      assert.equal(fullFile.other_drafts[biggerId].prediction, '大块预判草稿');
+      assert.equal(fullFile.other_drafts[biggerId].evidence.phase, 'write_all');
+    } finally {
+      URL.createObjectURL = originalCreate;
+      document.createElement = originalCreateElement;
+    }
+
     const before = store.get(key + '-ui-test');
     await importFile('{ broken JSON');
     assert.match(element('#import-status').textContent, /不是有效的 JSON/);

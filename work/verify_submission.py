@@ -321,8 +321,9 @@ def verify_process_file(path, roots):
 
 def verify_worksheet_file(path, roots):
     notes = json.loads(path.read_text(encoding="utf-8-sig"), object_pairs_hook=unique_json_object)
-    require(isinstance(notes, dict) and notes.get("schema_version") == "vmobserve.worksheet/v1",
-            "unsupported worksheet file")
+    require(isinstance(notes, dict) and notes.get("schema_version") in
+            ("vmobserve.worksheet/v1", "vmobserve.worksheet-backup/v1"), "unsupported worksheet file")
+    backup = notes["schema_version"] == "vmobserve.worksheet-backup/v1"
     records = notes.get("records")
     require(isinstance(records, list), "worksheet records must be a list")
     reports = {}
@@ -389,9 +390,40 @@ def verify_worksheet_file(path, roots):
     draft = notes.get("draft_selected_evidence")
     if draft is not None:
         verified.append(check(draft, "draft"))
+    require(backup or "other_drafts" not in notes, "unexpected worksheet backup drafts")
+    other_drafts = notes.get("other_drafts") if backup else {}
+    require(isinstance(other_drafts, dict) and len(other_drafts) <= 9999, "invalid worksheet backup drafts")
+    drafts_without_evidence = 0
+    current_identity = [draft["report_sha256"], draft["case_id"]] if draft is not None else None
+    for index, (key, entry) in enumerate(other_drafts.items(), 1):
+        label = f"backup draft {index}"
+        require(isinstance(entry, dict) and "evidence" in entry, f"{label}: invalid draft")
+        identity = None
+        if key != "unbound":
+            require(key.startswith("evidence:"), f"{label}: invalid draft identity")
+            try:
+                identity = json.loads(key[len("evidence:"):])
+            except json.JSONDecodeError as exc:
+                raise ValueError(f"{label}: invalid draft identity") from exc
+            require(isinstance(identity, list) and len(identity) == 2
+                    and isinstance(identity[0], str) and re.fullmatch("[0-9a-f]{64}", identity[0])
+                    and valid_run_name(identity[1]), f"{label}: invalid draft identity")
+        require(identity != current_identity, f"{label}: repeats the current draft")
+        evidence = entry["evidence"]
+        if evidence is None:
+            drafts_without_evidence += 1
+            continue
+        row = check(evidence, label)
+        require(identity == [row["report_sha256"], row["case_id"]], f"{label}: draft identity mismatch")
+        require(entry.get("phase") == (row["phase"] or ""), f"{label}: draft stage mismatch")
+        verified.append(row)
+
     require(verified, "worksheet has no evidence bindings to verify")
-    return {"schema_version": "vmobserve.worksheet-verification/v1", "status": "passed",
-            "scope": "evidence_binding", "bindings": verified}
+    result = {"schema_version": "vmobserve.worksheet-verification/v1", "status": "passed",
+              "scope": "evidence_binding", "bindings": verified}
+    if other_drafts:
+        result["drafts_without_evidence"] = drafts_without_evidence
+    return result
 
 
 def verify_bundled():
