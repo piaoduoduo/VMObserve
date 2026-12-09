@@ -594,10 +594,13 @@ function renderDemandPageTrackerBody(samples, activePhase, trackKey) {
     const fallback = `第 ${entry.page_index} 页`;
     return entry.label === fallback ? fallback : `#${entry.page_index} ${entry.label}`;
   };
-  const timelineHtml = phaseSamples.map(({ phase, label, entries }) => {
-    const entry = matchPage(entries, selected);
+  const revealedThrough = activePhase === 'freed' ? phaseSamples.length - 1
+    : phaseSamples.findIndex(item => item.phase === activePhase);
+  const timelineHtml = phaseSamples.map(({ phase, label, entries }, index) => {
+    const revealed = index <= revealedThrough;
+    const entry = revealed ? matchPage(entries, selected) : null;
     const isNow = phase === activePhase;
-    let stateText = '该地址无采样';
+    let stateText = revealed ? '该地址无采样' : '进入这一步后查看';
     let stateClass = '';
     if (entry?.present) {
       stateText = entry.pfn ? `Present = 1 · PFN ${formatHex(entry.pfn)}` : 'Present = 1 · PFN 不可见';
@@ -616,7 +619,7 @@ function renderDemandPageTrackerBody(samples, activePhase, trackKey) {
 
   return `<div class="tracker-head">
       <strong>跟踪同一虚拟页的驻留状态</strong>
-      <span class="tracker-sub">选择一个抽样页，对照累计写入范围与同一虚拟地址在四个阶段的 Present 位。</span>
+      <span class="tracker-sub">先选一个抽样页并预测。进入「写到 ¼」后，对照同一地址的 Present 位与写入范围。</span>
     </div>
     <div class="tracker-picks" role="group" aria-label="选择跟踪的抽样页">
       ${baseEntries.map(entry => `<button type="button" class="tracker-pick" data-track-page="${esc(entry.page_index)}" aria-pressed="${entry === selected}">${esc(pageLabel(entry))}</button>`).join('')}
@@ -645,17 +648,17 @@ function demandStepTakeaway(sample, previous, tracksPages) {
   }
   if (huge > 0) writeResult += `其中 ${kib(huge)} 来自匿名大页。`;
   const takeaways = {
-    before_alloc: ['目标块尚未申请。整进程 RSS 可以作为后续对照的基准。', '申请后对比指针所在映射的 Size 与 RSS。'],
+    before_alloc: ['目标块尚未申请。整进程 RSS 可以作为后续对照的基准。', '下一步先猜：刚申请后，映射大小和实际驻留量会相等吗？'],
     allocated: [mapping === null || rss === null
       ? '这一阶段缺少目标映射的大小或 RSS 读数。'
       : `指针所在映射大小为 ${kib(mapping)}，本次采样的 RSS 为 ${kib(rss)}。`,
-    tracksPages ? '开始写入前，先看看抽样页的 Present 是否一致。' : '写入后，对照 RSS 和匿名大页读数。'],
-    write_quarter: [writeResult, tracksPages ? '继续写 B 段，对照下一次 RSS 和同一抽样页的状态。' : '继续写 B 段，对比两个阶段的 RSS 与匿名大页。'],
-    write_half: [writeResult, '写完 C 段后，比较映射大小和 RSS。'],
-    write_all: [writeResult, '释放后用旧地址核对映射是否还在。'],
+    tracksPages ? '下一步先猜：选一页，写完 A 段后它的 Present 会变吗？' : '下一步先猜：写完 A 段后，两种大页条件的驻留量会一样吗？'],
+    write_quarter: [writeResult, tracksPages ? '下一步先猜：写到一半时，你选的页会驻留吗？' : '下一步先猜：继续写 B 段后，匿名大页会增加多少？'],
+    write_half: [writeResult, '下一步先猜：写完 C 段后，整段 RSS 会等于映射大小吗？'],
+    write_all: [writeResult, '下一步先猜：释放后，旧地址还能在映射表里找到吗？'],
     freed: [sample?.mapping_present === true ? '释放后，旧地址仍落在一段映射内。'
       : sample?.mapping_present === false ? '释放后，本轮 smaps 查不到旧地址所在的映射。'
-        : '释放后的映射状态未记录。', '接着做栈增长与溢出实验，观察栈上限的影响。']
+        : '释放后的映射状态未记录。', '接着想一想：两个进程能共用同一张已驻留的页吗？']
   };
   return renderStepTakeaway(...(takeaways[sample?.phase] || []));
 }
@@ -710,7 +713,7 @@ function renderMemorySteps(c, cases) {
   const reading = !step ? '' : demand ? ['allocated','write_quarter','write_all'].map((p,i) =>
     ['申请后','写到 ¼','写完'][i] + ' RSS ' + kib(samples.find(s => s.phase === p)?.rss_kib)).join('，')
     : `栈上限 ${kib(c.parameters.limit_kib)}，最后采到第 ${samples.at(-1)?.count ?? '—'} 层，${outcome?.signal ? '终止信号 ' + outcome.signal : '退出码 ' + (outcome?.exit_code ?? '未记录')}`;
-  const next = demand ? '<a class="btn-link primary" href="/labs/3.3?replay=stack">看栈增长与溢出 →</a>' : '<a class="btn-link primary" href="/lesson">记下实验结果 →</a>';
+  const next = demand ? '<a class="btn-link primary" href="/#topic=baseline">继续 COW · 看共享页何时复制 →</a>' : '<a class="btn-link primary" href="/lesson">记下实验结果 →</a>';
   const original = demand && !controlled && last ? '<details class="secondary-fold" id="original-demand"><summary>看课内原程序五次 ps 的整进程读数</summary><div id="demand-original-ps"></div></details>' : '';
   const targetEnv = runTargetLabel();
   const runHint = demand
@@ -767,14 +770,17 @@ function renderMemorySteps(c, cases) {
       : [['目标映射大小', kib(sample.size_kib)], ['目标映射 RSS', kib(sample.rss_kib)]]) : ''}
     ${pageTrackerHtml}
     ${demand && !controlled && sample ? renderDemandPagemapPanel(sample, { caseRecord: c, findings: state.report?.diagnosis?.findings }) : ''}
-    ${step ? `<details class="secondary-fold"><summary>${demand ? '核对本步 smaps 映射行与页表原始记录' : '核对本步栈映射与退出状态记录'}</summary>
-      <p class="raw-guide">${demand ? '怎么查证：先点 <code>smaps</code> 核对 512 MiB 段的 <code>Size</code>、<code>Rss</code> 与 <code>AnonHugePages</code>，再点 <code>pagemap</code> 看抽样页的 Present 位。' : '怎么查证：点 <code>smaps</code> 核对 <code>[stack]</code> 段的实时扩张大小，点「采样数据 JSONL」核对 <code>RLIMIT_STACK</code> 上限与 <code>wait4</code> 返回的退出码/信号。'}</p>
-      <div class="raw-links">${evidenceButtons(c, rawOpts, ['jsonl','smaps','pagemap','kernel'])}</div></details>` : ''}
+    ${step ? `<details class="secondary-fold"><summary>${demand ? '找出本步实际驻留了多少内存' : '核对栈大小和进程结束原因'}</summary>
+      <p class="raw-guide">${demand ? '在映射记录里找 <code>Size</code>（地址范围）、<code>Rss</code>（驻留量）和 <code>AnonHugePages</code>（匿名大页占用）。本步有页表采样时，还能核对抽样页的 Present 位。' : '在映射记录里找 <code>[stack]</code>，再核对栈上限和程序退出码或终止信号。'}</p>
+      <div class="raw-links">${evidenceButtons(c, {...rawOpts, labels: demand
+        ? {smaps: '找映射大小和 RSS（smaps）', pagemap: '查抽样页的 Present（pagemap）', jsonl: '核对本步采样读数（JSONL）'}
+        : {smaps: '查栈映射（smaps）', jsonl: '查栈上限或退出状态（JSONL）'}}, ['jsonl','smaps','pagemap','kernel'])}</div></details>` : ''}
     ${step && c.validation?.status !== 'passed' ? `<p class="integrity-warning">本次实测与预期有差异。<a href="/#${new URLSearchParams({run:state.id,topic:'evidence'})}">查看核对结果</a></p>` : ''}
     ${controlled ? '</details>' : ''}
     ${original}${demand && sample ? `<div class="practice-action lesson-note-action"><a class="btn-link" href="${esc(worksheetHref(c, sample))}">引用本步写笔记 →</a><span class="practice-hint">保留本轮案例与当前阶段</span></div>` : ''}
     ${!controlled && (last || !step) ? lessonPractice(c.suite, demand ? '再跑一次，比较驻留量' : '复做不同栈上限的对照', reading, '', runHint) : ''}
     ${takeawayHtml}
+    ${demand && last ? '<p><a href="/labs/3.3?replay=stack">选做：看栈增长与溢出</a></p>' : ''}
     ${step ? stepControls(state.phase, steps.length, next) : ''}</section>
     ${demand && (controlled || last) ? demandPolicyPanel(c, sample, rounds, practice) : ''}
     </section>`;

@@ -773,7 +773,8 @@ $('#run').addEventListener('click', e => run(e.currentTarget.dataset.mode || 'co
 $('#close-dialog').addEventListener('click', () => $('#raw-dialog').close());
 $('#export').addEventListener('click', () => {
   if (!state.report) return;
-  dialog('导出当前实验报告', `<p class="detail-copy">选择你要导出的格式：HTML 适合直接阅读或提交报告，CSV 适合用表格软件算账，JSON 保留全部原始字段。</p><div class="export-links">${['html', 'json', 'csv'].map(format => `<a download href="${url('/api/export', { id: state.id, format })}">${format.toUpperCase()} 报告</a>`).join('')}</div>`);
+  const formats = [['html', '阅读本轮报告（HTML）'], ['csv', '用表格比较读数（CSV）'], ['json', '保留结构化记录（JSON）']];
+  dialog('下载本轮实验结果', `<p class="detail-copy">这里导出本轮实验的采样与校验结果。想把自己的预测和解释一起写进报告，请使用 3.2 或 3.3 页底笔记区的「导出实验报告 HTML」。</p><div class="export-links">${formats.map(([format, label]) => `<a download href="${url('/api/export', { id: state.id, format })}">${label}</a>`).join('')}</div>`);
 });
 
 async function startReplay() {

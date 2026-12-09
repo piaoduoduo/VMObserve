@@ -127,8 +127,7 @@ export function renderReplayNotes() {
     '<button data-note-action="export">导出全部笔记</button>' +
     '<button data-note-action="import">导入笔记</button><input class="note-file" type="file" accept=".json,application/json" hidden></div>' +
     '<p class="note-status" role="status" aria-live="polite"></p><button data-note-action="undo-restore" hidden>撤销这次草稿替换</button>' +
-    '<p class="detail-copy">填完上面三栏，点下方「导出实验报告 HTML」，系统就会把你的思考和本次真实采样（连带文件校验指纹）自动拼成一份可直接交作业的实验报告——你的个人见解会原样保留，绝不自动扣分！</p>' +
-    (focusReport ? '<div class="notes-report">' +
+    (focusReport ? '<p class="detail-copy">想把这一步写进课程报告？导出 HTML 可带走你的回答、本步读数和证据出处。打开文件复查后，再补上自己的分析。</p><div class="notes-report">' +
       (prior.length ? '<label>一并导出已保存的 3.2 笔记<select class="prior-note"><option value="">只导出本步</option>' +
         prior.map((record, index) => '<option value="' + index + '">' +
           esc(record.evidence.case_ids.join('、') + ' · 第 ' + (record.evidence.step_index + 1) +

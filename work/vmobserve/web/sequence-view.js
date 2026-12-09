@@ -207,7 +207,7 @@ function explanation(data, phase, join) {
     const currBrk = sample.program_break;
     const callText = brkCall ? `（L${brkCall.line}：${brkCall.text.replace(/\s+/g, ' ').trim()}）` : '';
     const moveText = prevBrk && currBrk && prevBrk !== currBrk ? `，堆顶从 ${ptr(prevBrk)} 推高到 ${ptr(currBrk)}` : '';
-    brkNote = `仅看指针落在 [heap] 只能说明“这块在堆里”；要确定这次 malloc 扩大了堆，必须对照这一步的 brk 系统调用记录${callText}${moveText}。点下方“看系统调用原文”可直接核对这一行，堆一次扩出的空间会留给后续小块复用。`;
+    brkNote = `仅看指针落在 [heap] 只能说明“这块在堆里”；要确定这次 malloc 扩大了堆，必须对照这一步的 brk 系统调用记录${callText}${moveText}。点下方「找 brk、mmap 和 munmap」可核对这一行，堆一次扩出的空间会留给后续小块复用。`;
   }
   return ({
     new_brk_range: brkNote,
@@ -317,7 +317,7 @@ function sequenceStepTakeaway(data, phase, join, sample, related) {
   if (phase === 0) {
     return renderStepTakeaway(
       `申请前堆顶位于 ${ptr(sample.program_break)}，已保存初始映射作为后续对照起点。`,
-      '点下一步：调用 malloc(1 KiB)，看第一块内存落在哪一段映射。'
+      '下一步先猜：申请 1 KiB 后，指针会落在堆里吗？'
     );
   }
   if (phase === 1 || phase === 2) {
@@ -332,8 +332,8 @@ function sequenceStepTakeaway(data, phase, join, sample, related) {
           ? '本步未触发新的 brk/mmap 调用（复用已有映射空间）'
           : '请结合下方系统调用原文核对来源';
     const nextHook = phase === 1
-      ? '点下一步：申请 256 KiB，观察返回地址是否仍在同一段映射。'
-      : '点下一步：再申请 1 MiB，看两次大块申请后共有几段相关映射。';
+      ? '下一步先猜：申请 256 KiB 时，分配器会继续使用堆吗？'
+      : '下一步先猜：加上第三次申请，三个块会落在几段映射里？';
     return renderStepTakeaway(
       `本轮 p${phase}（${BLOCK_SIZES[phase - 1]}）落在${target}，${srcText}；当前相关映射去重 RSS 为 ${sequenceRssEquation(sample, related)}。`,
       nextHook
@@ -345,7 +345,7 @@ function sequenceStepTakeaway(data, phase, join, sample, related) {
       : '';
     return renderStepTakeaway(
       `${mergeText}本轮 3 个块共涉及 ${sample.related_vma_count} 段映射，按映射去重后合计 RSS 为 ${sequenceRssEquation(sample, related)}。`,
-      '点下一步：三块全部 free 后，用旧地址检查哪些映射仍在。'
+      '下一步先猜：三块都释放后，哪些映射会从进程里消失？'
     );
   }
   if (phase === 4) {
@@ -357,7 +357,7 @@ function sequenceStepTakeaway(data, phase, join, sample, related) {
     if (gone.length) parts.push(`${gone.join('、')} 的旧地址已无映射`);
     return renderStepTakeaway(
       `本轮 free 期间记录到 ${removed} 次成功的 munmap；${parts.join('，') || '已完成释放后核对'}。`,
-      '点下一步：汇总本轮实测地址、系统调用与去重 RSS 结论。'
+      '下一步先想：怎样用这些映射算出三块内存的驻留量？'
     );
   }
   const peak = data?.samples?.[3];
@@ -374,8 +374,8 @@ function renderObservation(c, phase, exerciseHtml = '', codePanel = '') {
   const join = phase === 3 ? joinEvidence(data) : null;
   const related = groupBlocksIntoRegions(sample);
   const starts = (sample.visual_regions || related).slice().sort((a,b) => Number(a.pathname === '[heap]') - Number(b.pathname === '[heap]')).map(r => r.start);
-  const raw = `<div class="raw-links"><button data-raw="${esc(c.id)}" data-kind="smaps" data-phase="${esc(sample.phase)}" data-vma-starts="${esc(starts.join(','))}" data-step-label="${esc(PHASES[phase])}">定位 smaps 原行</button>
-    <button data-raw="${esc(c.id)}" data-kind="syscalls" ${action ? `data-line-start="${esc(action.begin_line)}" data-line-end="${esc(action.end_line)}"` : ''} data-step-label="${esc(PHASES[phase])}">看系统调用原文</button>
+  const raw = `<div class="raw-links"><button data-raw="${esc(c.id)}" data-kind="smaps" data-phase="${esc(sample.phase)}" data-vma-starts="${esc(starts.join(','))}" data-step-label="${esc(PHASES[phase])}">找本步映射和 RSS（smaps）</button>
+    <button data-raw="${esc(c.id)}" data-kind="syscalls" ${action ? `data-line-start="${esc(action.begin_line)}" data-line-end="${esc(action.end_line)}"` : ''} data-step-label="${esc(PHASES[phase])}">找 brk、mmap 和 munmap</button>
     ${join ? `<button data-compare-merge="${esc(c.id)}">对照第三次申请前后</button>` : ''}</div>`;
   const current = sample.blocks[phase - 1];
   const previousArea = join && data.samples[2].blocks[1].mapping;
@@ -402,7 +402,7 @@ function renderObservation(c, phase, exerciseHtml = '', codePanel = '') {
       <p>${esc(explanation(data, phase, join))}</p><p>${esc(heapChange(data, phase))}</p>
       ${join?.third.kernelChooses ? `<p>为什么 p3 在 p2 ${join.low === 3 ? '前面' : '后面'}？第三次调用的第一个参数是 NULL，分配器请内核挑一块足够大的空地址范围。这一次内核选中了 p2 的${join.low === 3 ? '低' : '高'}地址一侧。再运行一次，可以用两个 mmap 的返回地址检查位置。</p>` : ''}</details>
     <details class="secondary-fold"><summary>${join ? '看 p2、p3 所在的映射行与系统调用记录' : '核对本步 smaps 映射行与系统调用记录'}</summary>
-      <p class="raw-guide">怎么查证：先点「定位 smaps 原行」核对地址区间和 Rss，再点「看系统调用原文」找本步的 <code>brk</code> / <code>mmap</code> / <code>munmap</code>${join ? '，或点「对照第三次申请前后」直看合并前后的区间变化' : ''}。</p>
+      <p class="raw-guide">怎么查证：先点「找本步映射和 RSS」核对地址区间与驻留量，再点「找 brk、mmap 和 munmap」核对本步的 <code>brk</code> / <code>mmap</code> / <code>munmap</code>${join ? '，或点「对照第三次申请前后」直看合并前后的区间变化' : ''}。</p>
       ${evidence}${phase ? `<p>按涉及的映射逐段相加，合计 RSS 为 <strong>${esc(sequenceRssEquation(sample, related))}</strong>。</p>` : '<p>采集程序额外保留了这份申请前快照，供后面几步对照。</p>'}${raw}</details>
     ${exerciseHtml}
     ${sequenceStepTakeaway(data, phase, join, sample, related)}

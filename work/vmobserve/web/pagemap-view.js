@@ -781,9 +781,9 @@ export function renderCowPagemapPanel(sample, peerSample = null, cowInfo = null,
       return `<li class="cow-pfn-card ${meta.cls}">
         <div class="pte-cell-head"><span class="pte-idx">第 ${row.page_index} 页</span>${writeTag}</div>
         <div class="cow-pfn-pair">
-          <div class="cow-pfn-side"><span>父 PFN</span><code title="${esc(formatHex(row.parent?.pfn))}">${esc(pPfn)}</code></div>
+          <div class="cow-pfn-side"><span>父进程 PFN</span><code title="${esc(formatHex(row.parent?.pfn))}">${esc(pPfn)}</code></div>
           <div class="cow-pfn-link" aria-label="${esc(symbol)}">${esc(symbol)}</div>
-          <div class="cow-pfn-side"><span>子 PFN</span><code title="${esc(formatHex(row.child?.pfn))}">${esc(cPfn)}</code></div>
+          <div class="cow-pfn-side"><span>子进程 PFN</span><code title="${esc(formatHex(row.child?.pfn))}">${esc(cPfn)}</code></div>
         </div>
       </li>`;
     }).join('')}</ol>`
@@ -820,6 +820,7 @@ export function renderCowPagemapPanel(sample, peerSample = null, cowInfo = null,
     </div>
     <p class="pagemap-verdict">${esc(result.verdict)}</p>
     <div class="pagemap-counters">${pairCounters}</div>
+    ${result.rows.length ? '<p class="detail-copy">每张卡左边是父进程，右边是子进程。对比同一虚拟地址的物理页帧号；结论以图中的抽样页为限。</p>' : ''}
     ${matrix}
     ${detailRows.length ? `<details class="secondary-fold pte-raw-fold"><summary>展开父子 PFN 逐页比对表（${detailRows.length} 页）</summary>
       ${table(['抽样页', '虚拟地址', '本步预期', '父进程 PFN', '子进程 PFN', '物理页关系'], detailRows)}

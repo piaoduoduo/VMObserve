@@ -366,7 +366,7 @@ function evidenceButtons(c, opts = {}, kinds = Object.keys(c.artifacts || {})) {
   const inlinePagemap = c.artifacts?.jsonl && c.data?.samples?.some(s =>
     s.pagemap && (!opts.phase || s.phase === opts.phase) && (!opts.role || s.role === opts.role));
   return kinds.filter(k => c.artifacts?.[k] || (k === 'pagemap' && inlinePagemap)).map(k =>
-    `<button type="button" data-raw="${esc(c.id)}" data-kind="${esc(k)}" ${attrs}>${esc(names[k] || k)}</button>`
+    `<button type="button" data-raw="${esc(c.id)}" data-kind="${esc(k)}" ${attrs}>${esc(opts.labels?.[k] ?? names[k] ?? k)}</button>`
   ).join('');
 }
 

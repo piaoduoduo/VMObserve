@@ -68,7 +68,7 @@ test('cow 源码追踪：区分父/子视角与零改写对照分支', () => {
     role: 'child'
   });
   assert.equal(tChild.lines[8].state, 'current');
-  assert.match(tChild.lines[8].code, /改写 1\/4/);
+  assert.match(tChild.lines[8].code, /p\[i \* page\].*改写 1\/4/);
   assert.match(tChild.lines[10].note, /子进程（已改写）/);
 
   const tZero = buildCodeTrace('cow', 'child_write', {
@@ -89,7 +89,7 @@ test('thp 源码追踪：体现预留对齐两步与 sparse/full 写入步长', 
   assert.equal(tSparse.lines[6].state, 'current');
 
   const tFull = buildCodeTrace('thp', 3, { pattern: 'full' });
-  assert.match(tFull.lines[5].code, /4096/);
+  assert.match(tFull.lines[5].code, /off \+= page/);
   assert.equal(tFull.lines[5].state, 'done');
   assert.equal(tFull.lines[8].state, 'current');
 });
@@ -112,7 +112,7 @@ test('HTML 渲染助手：折叠面板结构完整、含当前行预览且正确
   assert.match(panelHtml, /<details class="code-trace-panel"/);
   assert.match(panelHtml, /<summary class="code-trace-summary">/);
   assert.match(panelHtml, /第 4 行/);
-  assert.match(panelHtml, /展开完整代码/);
+  assert.match(panelHtml, /看本步代码上下文/);
   assert.match(panelHtml, /class="trace-line is-current"/);
   assert.match(panelHtml, /aria-current="step"/);
   assert.doesNotMatch(panelHtml, /<script>/);

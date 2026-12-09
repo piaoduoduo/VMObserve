@@ -5,6 +5,29 @@ import {renderGroup3} from '../work/vmobserve/web/course-views.js';
 import {renderBaseline, renderTHP} from '../work/vmobserve/web/memory-views.js';
 import {renderSequence} from '../work/vmobserve/web/sequence-view.js';
 import {state} from '../work/vmobserve/web/ui.js';
+import {renderHome} from '../work/vmobserve/web/curriculum.js';
+
+test('home introduces the four stations in order without promising a fixed empirical result', () => {
+  const originalDocument = globalThis.document;
+  const content = {innerHTML: ''}, preview = {innerHTML: '', querySelectorAll: () => []}, picker = {};
+  globalThis.document = {
+    body: {classList: {add() {}}},
+    querySelectorAll: () => [],
+    querySelector: selector => ({'#content': content, '.featured-pagemap': preview, '#mobile-directory': picker})[selector] ?? null
+  };
+  try {
+    renderHome();
+    assert.match(content.innerHTML, /<h1>Linux 虚拟内存与请求分页实验台<\/h1>/);
+    const roadmap = content.innerHTML.match(/<ol class="learning-roadmap">([\s\S]+?)<\/ol>/)?.[1];
+    assert.ok(roadmap);
+    assert.match(roadmap, /replay=sequence[\s\S]+replay=demand512[\s\S]+topic=baseline[\s\S]+topic=thp/);
+    assert.doesNotMatch(roadmap, /纹丝不动|直接相差 512 倍/);
+    assert.match(content.innerHTML, /3\.2 和 3\.3 可把本步回答和证据一起导成 HTML/);
+  } finally {
+    if (originalDocument === undefined) delete globalThis.document;
+    else globalThis.document = originalDocument;
+  }
+});
 
 function withDemandReplay(run) {
   const content = {innerHTML: ''};
@@ -39,6 +62,8 @@ test('3.3 renders one persistent step bar at the first, middle and last phases',
     assert.match(middle, /第 3 \/ 6 步/);
     assert.match(middle, /data-replay-direction="previous" data-course-step="1"\s*>/);
     assert.match(middle, /data-replay-direction="next" data-course-step="3"\s*>/);
+    assert.match(content.innerHTML, /下一步先猜：写到一半时，你选的页会驻留吗？[\s\S]+data-replay-direction="next"/);
+    assert.match(content.innerHTML, /找映射大小和 RSS（smaps）/);
     assert.match(content.innerHTML, /本步写入位置<\/dt><dd>32,768 个/);
     assert.match(content.innerHTML, /本步进程次缺页<\/dt><dd>149 次/);
     assert.match(content.innerHTML, /case=demand512-1&amp;phase=write_quarter#case-observation/);
@@ -52,7 +77,8 @@ test('3.3 renders one persistent step bar at the first, middle and last phases',
     const last = navigation();
     assert.match(last, /第 6 \/ 6 步/);
     assert.match(last, /data-replay-direction="previous" data-course-step="4"\s*>/);
-    assert.match(last, /href="\/labs\/3.3\?replay=stack"/);
+    assert.match(last, /href="\/#topic=baseline"/);
+    assert.match(content.innerHTML, /href="\/labs\/3.3\?replay=stack">选做/);
     assert.doesNotMatch(last, /data-course-step="6"/);
     assert.match(content.innerHTML, /目标映射大小<\/dt><dd>无映射/);
     assert.match(content.innerHTML, /目标映射 RSS<\/dt><dd>—/);
@@ -76,8 +102,11 @@ test('3.3 follows the same virtual address and distinguishes absent, swapped, ma
     state.phase = 1;
     const original = renderTracker();
     assert.match(original, /tracker-stage is-absent is-now" aria-current="step">\s*<span[^>]*>申请后（当前）<\/span>\s*<strong[^>]*>Present = 0 · 采样时未驻留/);
-    assert.match(original, /Present = 1 · PFN 0x[\da-f]+/);
+    assert.doesNotMatch(original, /Present = 1 · PFN 0x[\da-f]+/);
+    assert.match(original, /写到 ¼<\/span>\s*<strong[^>]*>进入这一步后查看/);
     assert.match(content.innerHTML, /本次采样的 RSS 为 8 KiB/);
+    state.phase = 2;
+    assert.match(renderTracker(), /写到 ¼（当前）<\/span>\s*<strong[^>]*>Present = 1 · PFN 0x[\da-f]+/);
     state.phase = 3;
     renderGroup3();
     assert.match(content.innerHTML, /RSS 为 262492 KiB。较上一步增加 128 MiB。其中 256 MiB 来自匿名大页/);
@@ -102,7 +131,9 @@ test('3.3 follows the same virtual address and distinguishes absent, swapped, ma
     assert.doesNotMatch(partial, /deadbeef/);
     assert.match(partial, /写到 ¼<\/span>\s*<strong[^>]*>该地址无采样/);
     assert.match(partial, /写到 ½（当前）<\/span>\s*<strong[^>]*>Present = 0 · 已换出（Swapped = 1）/);
-    assert.match(partial, /写完<\/span>\s*<strong[^>]*>该地址无采样/);
+    assert.match(partial, /写完<\/span>\s*<strong[^>]*>进入这一步后查看/);
+    state.phase = 4;
+    assert.match(renderTracker(), /写完（当前）<\/span>\s*<strong[^>]*>该地址无采样/);
 
     for (const sample of samples) delete sample.pagemap;
     renderGroup3();
@@ -155,6 +186,19 @@ test('COW, THP and 3.2 prompts and takeaways stay grounded in measured evidence 
     Object.assign(state, {id: 'example--20261119T162730.157977Z', report: legacyCow, tab: 'baseline', selected: 0, phase: 4, runs: [], config: {host_system: 'Windows'}});
     renderBaseline();
     assert.doesNotMatch(content.innerHTML, /8 页父子 PFN|PFN 完全相同/);
+
+    const realCow = JSON.parse(readFileSync(new URL('../examples/20261126T123621.058829Z/report.json', import.meta.url), 'utf8'));
+    Object.assign(state, {id: 'example--20261126T123621.058829Z', report: realCow, phase: 4});
+    renderBaseline();
+    assert.match(content.innerHTML, /刚 fork · 父子均未改写/);
+    assert.match(content.innerHTML, /固定抽样 8 页/);
+    assert.match(content.innerHTML, /同 PFN 共享：<strong>8<\/strong>/);
+    state.phase = 7;
+    renderBaseline();
+    assert.match(content.innerHTML, /fork 后 · 子进程改写 1\/4/);
+    assert.match(content.innerHTML, /父进程 PFN[\s\S]+子进程 PFN/);
+    assert.match(content.innerHTML, /异 PFN 分裂：<strong>2<\/strong>/);
+    assert.match(content.innerHTML, /href="\/#topic=thp"/);
 
     const failedCow = JSON.parse(readFileSync(new URL('../examples/20261126T123621.058829Z/report.json', import.meta.url), 'utf8'));
     failedCow.cases[0].parameters.mib = 64;

@@ -187,15 +187,15 @@ export function buildCodeTrace(experiment, stepKey, runtime = {}) {
     const raw = [
       `/* 拓展实验：写时复制 COW（${mib} MiB，改写比例 ${frac}） */`,
       `p = mmap(NULL, ${mib}*MiB, RW, PRIVATE|ANON, -1, 0);`,
-      'for (i = 0; i < pages; ++i) sum += p[i*4096]; /* 只读 */',
-      'for (i = 0; i < pages; i += 4) p[i*4096] = 1; /* 写 1/4 */',
-      'for (i = 0; i < pages; ++i)    p[i*4096] = 1; /* 写满 */',
+      'for (i = 0; i < pages; ++i) sum += p[i * page]; /* page 为系统基础页大小 */',
+      'for (i = 0; i < pages; i += 4) p[i * page] = 1; /* 写 1/4 */',
+      'for (i = 0; i < pages; ++i)    p[i * page] = 1; /* 写满 */',
       'pid_t child = fork();',
       '/* fork 后未改写：父子先同步各采一次 smaps/pagemap */',
       'if (child == 0) {',
       frac === '0'
         ? '  /* 本组改写比例为 0：子进程保持只读，不写入 */'
-        : `  for (i = 0; i < pages; i += stride) p[i*4096] = 2; /* 改写 ${frac} */`,
+        : `  for (i = 0; i < pages; i += cow_stride) p[i * page] = 2; /* 改写 ${frac} */`,
       '}',
       '/* 改写后：父子同步核对 PSS、PFN 与页首校验和 */'
     ];
@@ -205,9 +205,9 @@ export function buildCodeTrace(experiment, stepKey, runtime = {}) {
     if (phase.startsWith('child_write')) notes[11] = role === 'child' ? '当前视角：子进程（已改写）' : '当前视角：父进程（未改写）';
     const map = {
       untouched: { done: [], cur: [2], cap: '父进程刚圈出一块私有匿名地盘，还没读写，内存条里还是空的。' },
-      read_all: { done: [2], cur: [3], cap: '父进程逐页偷看 1 字节，内核机智地把所有只读页全指到同一张“共享零页”。' },
-      write_quarter: { done: [2, 3], cur: [4], cap: '父进程每隔 4 页写个 1，被写到的页立刻告别零页、分到专属物理页框！' },
-      write_all: { done: [2, 3, 4], cur: [5], cap: '父进程把每一页都写上 1，现在整块内存彻底落进物理内存条。' },
+      read_all: { done: [2], cur: [3], cap: '父进程按基础页步长读取。结合本步 RSS、次缺页和抽样页帧，核对能否观察到共享零页。' },
+      write_quarter: { done: [2, 3], cur: [4], cap: '父进程每隔 4 页写 1 个字节，在本步读数里核对驻留量。' },
+      write_all: { done: [2, 3, 4], cur: [5], cap: '父进程写到每个基础页的首字节，再采样目标映射的驻留量。' },
       fork_shared: { done: [2, 3, 4, 5], cur: [6, 7], cap: `fork() 刚落地，谁还没动手改写——先从${role === 'child' ? '子' : '父'}进程视角看看父子共享现场。` },
       child_write: { done: [2, 3, 4, 5, 6, 7, 8], cur: [9, 11], cap: `子进程按 ${frac} 改写完毕！当前切到${role === 'child' ? '子' : '父'}进程视角核对分裂与共享。` },
       child_write_quarter: { done: [2, 3, 4, 5, 6, 7, 8], cur: [9, 11], cap: `子进程改写 1/4 完毕！当前切到${role === 'child' ? '子' : '父'}进程视角看哪些页分家了。` }
@@ -222,7 +222,7 @@ export function buildCodeTrace(experiment, stepKey, runtime = {}) {
 
   // thp（严格对照 work/proj5-round2/thp_probe.c：先预留 PROT_NONE 空间，再算 2 MiB 对齐地址）
   const pattern = runtime.pattern === 'full' ? 'full' : 'sparse';
-  const strideExpr = pattern === 'sparse' ? '2 * MiB /* 每大页只写 1 字节 */' : '4096 /* 逐基础页写 */';
+  const strideExpr = pattern === 'sparse' ? '2 * MiB /* 每大页只写 1 字节 */' : 'page /* 逐系统基础页写 */';
   const raw = [
     '/* 拓展实验：透明大页 THP 双组对照（32 MiB） */',
     'base = mmap(NULL, reserve, PROT_NONE, PRIVATE|ANON, -1, 0); /* 先预留空间 */',
@@ -264,12 +264,12 @@ export function renderCodeTracePanel(trace, options = {}) {
   const previewNum = previewLine ? `第 ${previewLine.num} 行` : '';
   return `<details class="code-trace-panel"${isOpen ? ' open' : ''} aria-label="${esc(trace.title)}">
     <summary class="code-trace-summary">
-      <span class="code-trace-badge">C 源码</span>
+      <span class="code-trace-badge">C 代码摘要</span>
       <span class="code-trace-current-preview">
         <strong>${esc(previewNum)}</strong>
         <code>${esc(previewSnippet)}</code>
       </span>
-      <span class="code-trace-toggle">展开完整代码</span>
+      <span class="code-trace-toggle">看本步代码上下文</span>
     </summary>
     <div class="code-trace-body">
       <div class="code-trace-head">
@@ -303,7 +303,7 @@ export function renderStepPrompt(question, watchHint = '') {
   return `<div class="step-curiosity" role="note" aria-label="本步先猜一猜">
     <span class="curiosity-tag">本步先猜一猜</span>
     <p class="curiosity-question">${esc(question)}</p>
-    ${watchHint ? `<p class="curiosity-watch">${esc(watchHint)}</p>` : ''}
+    ${watchHint ? `<p class="curiosity-watch"><strong>请看</strong> ${esc(watchHint)}</p>` : ''}
   </div>`;
 }
 

@@ -88,7 +88,7 @@ function renderTHP() {
   const evidence = sides.map((c, i) => {
     if (!c?.artifacts) return '';
     const opts = step === 0 || step === 3 ? { recordKind: step === 0 ? 'condition' : 'values' } : {phase};
-    return `<div class="raw-links"><strong>${labels[i]}</strong>${evidenceButtons(c, {...opts, stepLabel: titles[step]}, opts.recordKind ? ['jsonl'] : ['jsonl', 'smaps', 'pagemap'])}</div>`;
+    return `<div class="raw-links"><strong>${labels[i]}</strong>${evidenceButtons(c, {...opts, stepLabel: titles[step], labels: {smaps: '找 RSS 和匿名大页（smaps）', pagemap: '查相邻抽样页（pagemap）', jsonl: '核对本步读数（JSONL）'}}, opts.recordKind ? ['jsonl'] : ['jsonl', 'smaps', 'pagemap'])}</div>`;
   }).join('');
   const samePolicy = groups.map((g,i) => ({...g,i})).filter(g => g.policy === policy);
   const patterns = new Map(samePolicy.map(g => [g.pattern, samePolicy.find(x => x.pattern === g.pattern).i]));
@@ -169,11 +169,12 @@ function renderTHP() {
     ${thpCodePanel}
     ${readings.some(Boolean) ? explanation : missingReading()}${compareVisual}${table(headers, rows)}
     ${(step === 1 || step === 2) && samples.some(Boolean) ? renderThpPagemapPanel(samples, labels, undefined, context) : ''}
-    <details class="secondary-fold"><summary>对比关/开大页两组的 smaps 与 pagemap 原始记录</summary>
+    <details class="secondary-fold"><summary>用两组原始读数核对大页是否生效</summary>
       <p class="raw-guide">怎么查证：分别点开两组的 <code>smaps</code> 核对 <code>Rss</code> 与 <code>AnonHugePages</code>，再点 <code>pagemap</code> 核对未写邻页的 Present 位和 2 MiB 连续页帧号。</p>
       ${evidence}</details>
     ${step === titles.length - 1 ? lessonPractice('thp', '再跑一组，比较大页占用', observation, settings, `选好开关与写入方式后点按钮，将在${runTargetLabel()}实跑 1 对大页对照进程（约数秒）；如果一直停在这一步，跑完会自动切到新记录并与本次对照`) : ''}
-    ${renderStepTakeaway(...(thpTakeaways[step] || []))}
+    ${renderStepTakeaway(thpTakeaways[step]?.[0], thpPrompts[step + 1]
+      ? '下一步先猜：' + thpPrompts[step + 1][0] : thpTakeaways[step]?.[1])}
     ${stepControls(step, titles.length, '<a class="btn-link primary" href="/labs/extensions">返回拓展实验</a>')}</section></section>`;
 }
 function cowStep(s, c) {
@@ -312,7 +313,9 @@ function renderBaseline() {
       child_write_quarter: [`子进程改写 1/4 后，当前 RSS ${kib(sample.rss_kib)}、PSS ${kib(sample.pss_kib)}，父子 PSS 合计 ${totalPssText}${pfnChildNote}。`,
         '可以切换下方改写比例复做对照，或进入透明大页 THP 实验。']
     };
-    return renderStepTakeaway(...(map[sample.phase] || []));
+    const nextPhase = samples[state.phase + 1]?.phase;
+    const question = nextPhase !== sample.phase ? cowPrompts[nextPhase]?.[0] : null;
+    return renderStepTakeaway(map[sample.phase]?.[0], question ? '下一步先猜：' + question : map[sample.phase]?.[1]);
   }
   const cowTakeaway = cowStepTakeaway();
   const isForked = sample && (sample.phase === 'fork_shared' || sample.phase.startsWith('child_write'));
@@ -328,12 +331,12 @@ function renderBaseline() {
     ${cowPrompt}
     ${cowCodePanel}
     ${sample ? stepExplanation(...selected.slice(1)) + sampleReadings(readings) + pssFormula + renderCowPagemapPanel(sample, peer, c.data?.cow, { caseRecord: c, findings: state.report?.diagnosis?.findings }) : missingReading()}
-    ${sample ? `<details class="secondary-fold"><summary>${isForked ? '比较父子进程本步 smaps 与页帧号（PFN）原始记录' : '核对父进程本步 smaps 与页表原始记录'}</summary>
-      <p class="raw-guide">怎么查证：点 <code>smaps</code> 核对本进程的 <code>Rss</code>、<code>Pss</code> 与 <code>Private_Dirty</code>，点 <code>pagemap</code> 核对 8 个抽样页的 64 位原始项和 PFN。</p>
-      <div class="raw-links">${evidenceButtons(c, {phase: sample.phase, role: sample.role, stepLabel: selected[0]}, ['jsonl','smaps','pagemap','stderr'])}</div></details>` : ''}
+    ${sample ? `<details class="secondary-fold"><summary>${isForked ? '找出父子进程各分摊多少内存' : '核对父进程的驻留量和页表'}</summary>
+      <p class="raw-guide">怎么查证：点 <code>smaps</code> 核对本进程的 <code>Rss</code>、<code>Pss</code> 与 <code>Private_Dirty</code>，点 <code>pagemap</code> 核对抽样页的页表项和 PFN。</p>
+      <div class="raw-links">${evidenceButtons(c, {phase: sample.phase, role: sample.role, stepLabel: selected[0], labels: {smaps: '找 RSS、PSS 和私有脏页（smaps）', pagemap: '找当前进程的页帧号（pagemap）', jsonl: '核对当前进程读数（JSONL）'}}, ['jsonl','smaps','pagemap','stderr'])}</div></details>` : ''}
     ${state.phase === steps.length - 1 || !sample ? lessonPractice('lesson-cow', '再跑一次，比较父子 PSS', observation, settings, `选好比例后点按钮，将在${runTargetLabel()}实跑 1 组新的 COW 父子进程（约数秒）；如果一直停在这一步，跑完会自动切到新记录并与本次父子 PSS 对照`) : ''}
     ${cowTakeaway}
-    ${sample ? stepControls(state.phase, steps.length, '<a class="btn-link primary" href="/labs/extensions">返回拓展实验</a>') : ''}</section></section>`;
+    ${sample ? stepControls(state.phase, steps.length, '<a class="btn-link primary" href="/#topic=thp">继续 THP · 比较大页占用 →</a>') : ''}</section></section>`;
 }
 
 export { renderTHP, renderBaseline };

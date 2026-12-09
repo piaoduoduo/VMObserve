@@ -254,34 +254,34 @@ export function renderHome() {
 
   const roadmap = [
     {
-      step: '01 · 先领“虚拟门牌号”',
+      step: '01 · 看地址落在哪',
       title: '连续三次 malloc 与映射合并（3.2）',
-      question: '程序连着要了三块内存，Linux 的“户口本”里却只出现两段区间？两块共用一段时，物理内存（RSS）可千万别算两遍！',
-      learn: '知识点：brk 扩堆、匿名 mmap、相邻 VMA 合并、按映射去重算 RSS',
+      question: '程序申请了三块内存。用返回的地址找一找，它们各落在哪段映射？',
+      learn: '用指针找映射，再按不同映射统计驻留量（RSS）。',
       href: '/labs/3.2?replay=sequence',
       cta: '从第 1 站出发 →'
     },
     {
-      step: '02 · 啥时候才真住进内存条？',
+      step: '02 · 看页面何时驻留',
       title: '按需调页与栈增长（3.3）',
-      question: '嘴上要到了 512 MiB，内存条却纹丝不动！Linux 到底有多“抠门”？一直递归下去，栈又是在哪一步撞墙触发 SIGSEGV？',
-      learn: '知识点：请求分页（Present 0→1）、按需分配、进程级 THP 禁用反例、SIGSEGV',
+      question: '申请了 512 MiB 之后，实际占了多少内存？选一页，比较申请后和写入后的状态。',
+      learn: '用 RSS 看整段驻留，用页表的 Present 位看一张虚拟页是否驻留。',
       href: '/labs/3.3?replay=demand512',
       cta: '进入第 2 站 →'
     },
     {
-      step: '03 · 父子进程先合租、改写再分家',
+      step: '03 · 看共享页何时复制',
       title: '写时复制 COW（拓展实验）',
-      question: 'fork 完明明多了一个子进程，物理内存总账（PSS 合计）居然没翻倍？只改写 1/4 的页时，看页帧号（PFN）怎么精准“分家”！',
-      learn: '知识点：PTE 临时只读、写保护缺页复制、RSS vs PSS 共享折半、PFN 实证',
+      question: '创建子进程后，父子暂时共享哪些页？子进程只改一部分时，哪些页变成各有一份？',
+      learn: '比较父子同一地址的物理页帧号（PFN），再看分摊后的驻留量（PSS）。',
       href: '/#topic=baseline',
       cta: '进入第 3 站 →'
     },
     {
-      step: '04 · 小格子换成 2 MiB 大包间',
+      step: '04 · 看页变大后有什么代价',
       title: '透明大页 THP（拓展实验）',
-      question: '两组程序都只轻轻写了 16 个字节！把 4 KiB 基础页换成 2 MiB 大页后，物理内存占用竟然直接相差 512 倍？',
-      learn: '知识点：PMD 2 MiB 透明大页、AnonHugePages、稀疏写放大与缺页权衡',
+      question: '保持写入方式不变，切换大页建议。实际用了多少大页？驻留量和缺页次数相差多少？',
+      learn: '对照匿名大页用量（AnonHugePages）、RSS 和次缺页。',
       href: '/#topic=thp',
       cta: '进入第 4 站 →'
     }
@@ -290,15 +290,15 @@ export function renderHome() {
   $('#content').innerHTML = `<article class="workbench-overview">
       <header class="focus-intro"><small class="question-kicker">华中科技大学 · 操作系统课程实践 · 页式管理与请求分页专题</small>
         <h1>Linux 虚拟内存与请求分页实验台</h1>
-        <p>书本上的页表、缺页中断和写时复制总觉得很抽象？本实验台把四个真实跑在 Linux 里的 C 实验连成一条主线：<strong>先领虚拟地址 → 写入时才分物理页 → 父子共享再分裂 → 切换大页粒度</strong>。每一步先抛个反直觉的问题，随时点开折叠 C 源码对照真实采样，带你把操作系统“黑盒”拆开看明白！</p>
+        <p>从 Linux 上的真实实验开始，依次看<strong>申请的地址在哪里、访问时哪些页驻留、父子进程如何共享一页、换用大页后有什么变化</strong>。第一次用可以直接从 3.2 开始回放。</p>
       </header>
       <div class="home-primary-actions">
         <a class="btn-link primary" href="/labs/3.2?replay=sequence">从第 1 站出发：3.2 连续三次 malloc →</a>
         <a class="btn-link" href="/labs/focus">查看重点任务目录</a>
       </div>
       <section class="overview-guide learning-roadmap-section" aria-label="四步递进学习路线">
-        <h2>为什么是这四个实验？一条通关路线看懂虚拟内存</h2>
-        <p class="detail-copy">别被“3.2 / 3.3 / COW / THP”吓到——它们其实在接力回答同一个问题：<strong>C 程序要了一块内存后，Linux 到底什么时候、怎么给它配物理页？</strong>建议按顺序走完四站：</p>
+        <h2>四站学习路线</h2>
+        <p class="detail-copy">3.2 先认识一段虚拟地址，3.3 再观察何时用到物理页。COW 和 THP 分别改变共享方式和页大小，接着看它们如何影响内存占用。</p>
         <ol class="learning-roadmap">${roadmap.map(item => `
           <li class="roadmap-card">
             <span class="roadmap-step">${esc(item.step)}</span>
@@ -309,12 +309,12 @@ export function renderHome() {
           </li>`).join('')}</ol>
       </section>
       <section class="overview-guide featured-pagemap" aria-label="openEuler 页表实测"></section>
-      <section class="overview-guide"><h2>每一站怎么玩？（三步上手）</h2>
-        <dl><div><dt>1. 先猜一猜，再偷看源码</dt><dd>每步顶部都有一个“本步先猜一猜”的小悬念；想知道程序刚跑了哪行 C 代码，点一下紧挨着的深色源码条就能展开对照。</dd></div>
-        <div><dt>2. 点一步，看 Linux 怎么接招</dt><dd>点顶部步骤圆圈前进或回退，亲眼看着虚拟映射（VMA）合并、物理驻留（RSS / PSS）、缺页次数和页表项（Present / PFN）跟着跳动。</dd></div>
-        <div><dt>3. 记下心得，一键出报告</dt><dd>在页底写下你的猜想、实测和解释，点导出就能自动拼成一份带真实采样和校验指纹的 HTML 实验报告。</dd></div></dl>
+      <section class="overview-guide"><h2>第一次回放怎么学</h2>
+        <dl><div><dt>1. 先回答观察问题</dt><dd>想一想会发生什么。需要看程序动作时，展开本步的 C 代码摘要。</dd></div>
+        <div><dt>2. 按提示找证据</dt><dd>点「下一步」，按「请看」提示找对应的地址、读数或页表，再核对本步小结。</dd></div>
+        <div><dt>3. 写下自己的解释</dt><dd>在页底记录猜想和实测差异。3.2 和 3.3 可把本步回答和证据一起导成 HTML，整理课程报告时使用。</dd></div></dl>
       </section>
-      <p class="overview-foot">页面里每一个数字都来自 openEuler 与 Linux 真机/虚拟机实测，支持离线反复回放。想复习进程、线程、同步或文件系统实验，点左侧「完整课程目录」就能展开。</p>
+      <p class="overview-foot">随仓实测支持离线回放。想复习进程、线程、同步或文件系统，可打开「完整课程目录」。</p>
     </article>`;
   showFeaturedPagemap($('.featured-pagemap'));
 }
