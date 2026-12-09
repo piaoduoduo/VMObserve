@@ -1,5 +1,5 @@
 import { $, state, esc, kib, table, stepNavigation, stepControls, runTargetLabel, canCollect } from './ui.js';
-import { buildCodeTrace, renderCodeTracePanel, renderStepPrompt, renderStepTakeaway } from './code-trace.js';
+import { buildCodeTrace, renderCodeTracePanel, renderStepPrompt, renderStepTakeaway, renderOriginalLabBrief } from './code-trace.js';
 
 const BLOCK_SIZES = ['1 KiB', '256 KiB', '1 MiB'];
 const PHASES = ['申请前', '申请 1 KiB', '申请 256 KiB', '申请 1 MiB', '全部释放'];
@@ -402,7 +402,7 @@ function renderObservation(c, phase, exerciseHtml = '', codePanel = '') {
       <p>${esc(explanation(data, phase, join))}</p><p>${esc(heapChange(data, phase))}</p>
       ${join?.third.kernelChooses ? `<p>为什么 p3 在 p2 ${join.low === 3 ? '前面' : '后面'}？第三次调用的第一个参数是 NULL，分配器请内核挑一块足够大的空地址范围。这一次内核选中了 p2 的${join.low === 3 ? '低' : '高'}地址一侧。再运行一次，可以用两个 mmap 的返回地址检查位置。</p>` : ''}</details>
     <details class="secondary-fold"><summary>${join ? '看 p2、p3 所在的映射行与系统调用记录' : '核对本步 smaps 映射行与系统调用记录'}</summary>
-      <p class="raw-guide">怎么查证：先点「找本步映射和 RSS」核对地址区间与驻留量，再点「找 brk、mmap 和 munmap」核对本步的 <code>brk</code> / <code>mmap</code> / <code>munmap</code>${join ? '，或点「对照第三次申请前后」直看合并前后的区间变化' : ''}。</p>
+      <p class="raw-guide">可点下方「找本步映射和 RSS」与「找 brk、mmap 和 munmap」对照原文${join ? '，或点「对照第三次申请前后」看区间合并' : ''}。</p>
       ${evidence}${phase ? `<p>按涉及的映射逐段相加，合计 RSS 为 <strong>${esc(sequenceRssEquation(sample, related))}</strong>。</p>` : '<p>采集程序额外保留了这份申请前快照，供后面几步对照。</p>'}${raw}</details>
     ${exerciseHtml}
     ${sequenceStepTakeaway(data, phase, join, sample, related)}
@@ -553,6 +553,7 @@ export function renderSequence() {
     <header class="focus-intro"><small class="question-kicker">实验 3.2 · 虚拟地址与映射合并</small>
       <h1>连续三次 malloc，内存去了哪里？</h1>
       <p>程序一口气依次申请 1 KiB、256 KiB 和 1 MiB，再全部释放。跟着步骤点下去，随时点开折叠 C 源码对照，看 Linux 怎么给三块内存“分地盘”又怎么合并！</p>
+      ${renderOriginalLabBrief('sequence')}
       ${state.phase === 0 ? `<h2>实验目标</h2><ol class="sequence-questions">${GOALS.map(q => `<li>${q}</li>`).join('')}</ol>` : ''}</header>
     ${stepNavigation(titles, state.phase)}
     ${step}

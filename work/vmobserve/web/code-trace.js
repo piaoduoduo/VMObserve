@@ -308,18 +308,76 @@ export function renderStepPrompt(question, watchHint = '') {
 }
 
 /**
- * 渲染“点完之后”的本步收束与下一步引子卡片（放在下一步按钮正上方，把单步现象串成逻辑线）。
+ * 渲染极简本步结论条（直给结论，并用轻字附带下一步观察引子）。
  * @param {string} summary 一句话点破本步刚看到的机制现象
- * @param {string} nextHook 抛给下一步的衔接问题（最后一步可给动手/进入下一站提示）
+ * @param {string} nextHook 下一步观察悬念（如“下一步先猜：……”）
  * @returns {string}
  */
 export function renderStepTakeaway(summary, nextHook = '') {
   if (!summary) return '';
-  return `<div class="step-takeaway" role="note" aria-label="本步小结与下一步">
-    <span class="takeaway-tag">这一步你看懂了什么？</span>
-    <p class="takeaway-summary">${esc(summary)}</p>
-    ${nextHook ? `<p class="takeaway-next">→ ${esc(nextHook)}</p>` : ''}
-  </div>`;
+  return `<p class="step-takeaway" role="note" aria-label="本步结论"><strong>本步结论：</strong>${esc(summary)}${nextHook ? `<span class="takeaway-next-inline">${esc(nextHook)}</span>` : ''}</p>`;
+}
+
+/**
+ * 渲染“原实验具体信息”1 行默认折叠面板（把指导书出处、原任务、参考命令、实验参数与思考题直接放在本页内，省去来回查资料）。
+ * @param {'sequence'|'demand512'|'demand512-thp'|'stack'|'cow'|'thp'} experiment
+ * @param {object} runtime
+ * @returns {string}
+ */
+export function renderOriginalLabBrief(experiment, runtime = {}) {
+  if (experiment === 'sequence') {
+    return `<details class="original-brief-fold">
+      <summary>原实验信息 · 指导书第 10–11 页（原任务、双终端命令与思考题）</summary>
+      <div class="original-brief-body">
+        <p><strong>原实验任务：</strong>在同一进程依次申请 <code>1 KiB</code>、<code>256 KiB</code>、<code>1 MiB</code>，每次暂停后通过 <code>/proc/$pid/maps</code>（及 <code>smaps</code>）对照指针地址与内存映射，随后全部 <code>free</code> 再核对映射去向。</p>
+        <p><strong>原版双终端复做命令：</strong>终端 A 进入 <code>lab3/lab3_2</code> 运行 <code>gcc -O0 -g malloc.c -o malloc &amp;&amp; ./malloc</code>；终端 B 根据打印出的 PID 依次保存 <code>cat "/proc/$pid/maps" &gt; p1.maps / p2.maps / p3.maps / freed.maps</code>（核对 RSS 时加采 <code>/proc/$pid/smaps</code>）。</p>
+        <p><strong>核对与思考题：</strong>对每根指针写出 <code>起点 ≤ 指针 &lt; 终点</code>；找出三块内存所在的地址范围——如果两块落在同一段映射里，驻留量（RSS）应当只加一次。</p>
+      </div>
+    </details>`;
+  }
+  if (experiment === 'demand512' || experiment === 'demand512-thp' || experiment === 'stack') {
+    const isStack = experiment === 'stack';
+    const isThpCtrl = experiment === 'demand512-thp';
+    const psBlock = !isStack && !isThpCtrl
+      ? `<details class="secondary-fold inline-ps-fold"><summary>查看原版 512 MiB 五次 ps 整进程基准记录</summary><div class="brief-original-ps"><p class="muted">正在载入五次 ps 原始输出…</p></div></details>`
+      : '';
+    return `<details class="original-brief-fold">
+      <summary>原实验信息 · 指导书第 11–12 页（原任务、代码位置与思考题）</summary>
+      <div class="original-brief-body">
+        <p><strong>原实验任务：</strong>① 按需调页（<code>lab3/lab3_3</code>）：先申请 <code>512 MiB</code>，再按页分批写入 A/B/C 三段，对比每次申请和写入后的内存占用；② 栈增长与溢出：通过 <code>setrlimit(RLIMIT_STACK, ...)</code> 改变栈限额运行深层递归，比较正常返回与栈溢出时的终止状态。</p>
+        <p><strong>当前模式说明：</strong>${isStack
+          ? `递归程序（<code>group3_stack.c</code>）当前设定栈上限 <strong>${kib(runtime.limitKib)}</strong>，每层局部数组 <strong>${kib((runtime.frameBytes || 8192) / 1024)}</strong>，父进程用 <code>wait4</code> 采集退出码或 <code>SIGSEGV (11)</code>。`
+          : isThpCtrl
+            ? `受控大页对照（<code>group3_demand.c</code>）：将 <code>512 MiB</code> 对齐区间分别以 <code>MADV_NOHUGEPAGE</code> 与 <code>MADV_HUGEPAGE</code>（以及进程级 <code>PR_SET_THP_DISABLE = ${runtime.processThp === 'disable' ? '1' : '0'}</code>）对比写入缺页与大页驻留。`
+            : `按需调页回放：依次采样申请前、申请后、写到 1/4、写到 1/2、写完和释放后六个时刻，核对 <code>smaps</code> 映射驻留（RSS）与 <code>pagemap</code> 页表 <code>Present</code> 位。`}</p>
+        <p><strong>课内思考题：</strong>第一次访问 512 MiB 内存后程序能继续执行，而递归突破栈边界却会直接终止——请分别用虚拟映射范围、<code>Present</code> 位与内核信号（<code>SIGSEGV</code>）各找一条实测证据解释。</p>
+        ${psBlock}
+      </div>
+    </details>`;
+  }
+  if (experiment === 'cow') {
+    const mib = runtime.mib || 16;
+    const frac = runtime.fraction ?? '1/4';
+    return `<details class="original-brief-fold">
+      <summary>原实验信息 · 拓展实验说明与运行参数（memory_probe.c）</summary>
+      <div class="original-brief-body">
+        <p><strong>实验背景与目的：</strong>接续课内 3.2/3.3，用 <code>fork()</code> 场景验证 Linux 写时复制（COW）：父进程先写满匿名映射，<code>fork</code> 后父子页表共同指向同一批物理页帧（PFN），子进程改写时触发写保护缺页并按页复制。</p>
+        <p><strong>本次运行参数：</strong>映射区大小 <strong>${esc(String(mib))} MiB</strong>（<code>mmap(PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_ANONYMOUS)</code>），子进程改写比例 <strong>${frac === '0' ? '0（零改写对照）' : esc(String(frac))}</strong>；共采 8 组节点（含父子同步采样与 8 页固定抽样 <code>pagemap</code> PFN）。</p>
+        <p><strong>核心核对口径：</strong><code>RSS</code> 在父子两边各算了一整遍共享页，真正不重复计算物理内存的总占用要看 <code>PSS</code>（独占页整算 + 共享页折半）与父子同页 PFN 比对。</p>
+      </div>
+    </details>`;
+  }
+  // thp
+  const sizeLabel = runtime.regionKib ? kib(runtime.regionKib) : '32 MiB';
+  const strideLabel = runtime.strideKib ? kib(runtime.strideKib) : (runtime.pattern === 'full' ? '4 KiB' : '2 MiB');
+  return `<details class="original-brief-fold">
+    <summary>原实验信息 · 拓展实验说明与运行参数（thp_probe.c）</summary>
+    <div class="original-brief-body">
+      <p><strong>实验背景与目的：</strong>接续 3.3 探究页面粒度对物理内存与缺页中断的影响：两组程序执行完全一致的虚拟内存写入，只切换 <code>madvise(..., MADV_NOHUGEPAGE / MADV_HUGEPAGE)</code>（或进程级 <code>PR_SET_THP_DISABLE</code>）开关。</p>
+      <p><strong>本次运行参数：</strong>目标映射 <strong>${esc(sizeLabel)}</strong>（先 <code>PROT_NONE</code> 预留再用 <code>mprotect</code> 按 2 MiB 对齐开放），写入步长 <strong>${esc(strideLabel)}</strong>，计划写入 <strong>${esc(String(runtime.writes ?? '—'))}</strong> 次。</p>
+      <p><strong>核心核对口径：</strong>对比关闭大页与请求大页两组的 <code>Rss</code>、<code>AnonHugePages</code> 与本步次缺页次数（<code>action_minor</code>），理解“稀疏写省内存需关大页、密集写降缺页宜开大页”的权衡。</p>
+    </div>
+  </details>`;
 }
 
 /**

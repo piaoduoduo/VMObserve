@@ -21,11 +21,11 @@
   <div class="stage-shell">
     <header class="stage-bar">
       <div class="dataset-bar">
-        <span class="dataset-label">当前回放记录</span>
         <span id="sequence-source"></span>
-        <button id="toggle-runs" class="dataset-pill" aria-expanded="false" aria-controls="runs-drawer">
+        <button id="toggle-runs" class="dataset-pill" aria-expanded="false" aria-controls="runs-drawer" title="点击切换其他历史实测记录">
+          <span class="pill-dot" aria-hidden="true"></span>
           <span id="mode">正在读取记录</span>
-          <span class="pill-caret">换一份数据 ▾</span>
+          <span class="pill-caret" aria-hidden="true">▾</span>
         </button>
         <span id="metadata" class="meta-text"></span>
       </div>

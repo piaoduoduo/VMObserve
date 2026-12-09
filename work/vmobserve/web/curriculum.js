@@ -294,7 +294,6 @@ export function renderHome() {
       </header>
       <div class="home-primary-actions">
         <a class="btn-link primary" href="/labs/3.2?replay=sequence">从第 1 站出发：3.2 连续三次 malloc →</a>
-        <a class="btn-link" href="/labs/focus">查看重点任务目录</a>
       </div>
       <section class="overview-guide learning-roadmap-section" aria-label="四步递进学习路线">
         <h2>四站学习路线</h2>
@@ -309,12 +308,7 @@ export function renderHome() {
           </li>`).join('')}</ol>
       </section>
       <section class="overview-guide featured-pagemap" aria-label="openEuler 页表实测"></section>
-      <section class="overview-guide"><h2>第一次回放怎么学</h2>
-        <dl><div><dt>1. 先回答观察问题</dt><dd>想一想会发生什么。需要看程序动作时，展开本步的 C 代码摘要。</dd></div>
-        <div><dt>2. 按提示找证据</dt><dd>点「下一步」，按「请看」提示找对应的地址、读数或页表，再核对本步小结。</dd></div>
-        <div><dt>3. 写下自己的解释</dt><dd>在页底记录猜想和实测差异。3.2 和 3.3 可把本步回答和证据一起导成 HTML，整理课程报告时使用。</dd></div></dl>
-      </section>
-      <p class="overview-foot">随仓实测支持离线回放。想复习进程、线程、同步或文件系统，可打开「完整课程目录」。</p>
+      <p class="overview-foot">随仓实测支持离线回放；3.2 和 3.3 可把本步回答和证据一起导成 HTML。想复习进程、线程、同步或文件系统，可打开「完整课程目录」。</p>
     </article>`;
   showFeaturedPagemap($('.featured-pagemap'));
 }

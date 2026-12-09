@@ -5,6 +5,7 @@ import {
   renderCodeTracePanel,
   renderStepPrompt,
   renderStepTakeaway,
+  renderOriginalLabBrief,
   renderCowContextBadges,
   isCodeTraceOpen,
   setCodeTraceOpen
@@ -124,10 +125,26 @@ test('HTML 渲染助手：折叠面板结构完整、含当前行预览且正确
   assert.equal(renderStepPrompt(''), '');
 
   const takeawayHtml = renderStepTakeaway('两段匿名映射已合并为同一 <VMA>', '点下一步看 free 后的命运');
-  assert.match(takeawayHtml, /这一步你看懂了什么/);
+  assert.match(takeawayHtml, /本步结论/);
   assert.match(takeawayHtml, /&lt;VMA&gt;/);
   assert.match(takeawayHtml, /点下一步看 free 后的命运/);
   assert.equal(renderStepTakeaway(''), '');
+
+  const seqBrief = renderOriginalLabBrief('sequence');
+  assert.match(seqBrief, /指导书第 10–11 页/);
+  assert.match(seqBrief, /gcc -O0 -g malloc\.c/);
+
+  const demandBrief = renderOriginalLabBrief('demand512');
+  assert.match(demandBrief, /指导书第 11–12 页/);
+  assert.match(demandBrief, /五次 ps/);
+
+  const cowBrief = renderOriginalLabBrief('cow', { mib: 16, fraction: '1/4' });
+  assert.match(cowBrief, /16 MiB/);
+  assert.match(cowBrief, /1\/4/);
+
+  const thpBrief = renderOriginalLabBrief('thp', { regionKib: 32768, strideKib: 2048, writes: 16 });
+  assert.match(thpBrief, /thp_probe\.c/);
+  assert.match(thpBrief, /32 MiB/);
 
   const badgesHtml = renderCowContextBadges(
     { role: 'child', phase: 'child_write', pagemap: { sampled_count: 8 } },

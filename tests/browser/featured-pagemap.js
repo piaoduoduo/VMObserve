@@ -30,11 +30,19 @@ async page => {
     throw Error('COW link missed the synchronized child_write step');
   await page.goBack();
   await preview.getByRole('link', {name: '查看写入前后的页表'}).click();
+  const openPagemapDetails = async () => {
+    const fold = page.locator('#demand-pagemap-fold');
+    if (await fold.count() && !await fold.evaluate(node => node.open)) {
+      await fold.locator('> summary').click();
+    }
+  };
+  await openPagemapDetails();
   const pageOne = page.locator('.pte-cell').filter({has: page.getByText('#1', {exact: true})});
   await pageOne.getByText('P = 1', {exact: true}).waitFor();
   if (!page.url().includes(demandId) || !await page.locator('[data-course-step="2"][aria-current="step"]').count())
     throw Error('3.3 link missed write_quarter');
   await page.locator('.seq-steps [data-course-step="1"]').click();
+  await openPagemapDetails();
   await pageOne.getByText('P = 0', {exact: true}).waitFor();
   await page.locator('.pte-cell').filter({has: page.getByText('#0', {exact: true})}).getByText('P = 1', {exact: true}).waitFor();
   return {cowRows: displayed, demandPage: 1, present: [0, 1], allocatedPageZero: 1};

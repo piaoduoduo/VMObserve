@@ -115,7 +115,18 @@ export function stepControls(index, count, after = '') {
 }
 
 export function sampleReadings(items) {
-  return `<dl class="sample-readings">${items.map(([label, value]) => `<div><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl>`;
+  return `<dl class="sample-readings">${items.map(item => {
+    const [label, value, meta] = item;
+    const cls = [
+      meta?.primary ? 'is-primary-pair' : '',
+      meta?.changed ? 'is-changed' : ''
+    ].filter(Boolean).join(' ');
+    const explainHtml = meta?.explain ? `<span class="reading-explain">${esc(meta.explain)}</span>` : '';
+    const deltaHtml = meta?.delta
+      ? `<small class="reading-delta${meta.tone ? ` is-${esc(meta.tone)}` : ''}">${esc(meta.delta)}</small>`
+      : '';
+    return `<div${cls ? ` class="${cls}"` : ''}>${explainHtml}<dt>${esc(label)}</dt><dd>${esc(value)}${deltaHtml}</dd></div>`;
+  }).join('')}</dl>`;
 }
 
 export function stepExplanation(program, kernel, result) {

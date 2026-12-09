@@ -2343,46 +2343,351 @@ body:has(.sequence-tutorial, .focused-lesson) .dataset-pill { padding: 4px 10px;
   .code-trace-toggle { margin-left: auto; }
 }
 
-/* 本步小结与下一步衔接卡 */
+/* 本步极简结论条（薄薄一行，直给结论） */
 .step-takeaway {
-  margin: 14px 0 8px;
-  padding: 11px 14px;
-  border: 1px solid #bbf7d0;
-  border-left: 4px solid #16a34a;
-  border-radius: 9px;
+  margin: 12px 0 6px;
+  padding: 8px 12px;
+  border-left: 3px solid #16a34a;
+  border-radius: 6px;
   background: #f0fdf4;
-}
-.takeaway-tag {
-  display: inline-block;
-  font-size: 11.5px;
-  font-weight: 700;
-  color: #15803d;
-  margin-bottom: 3px;
-}
-.takeaway-summary {
-  margin: 0;
-  font-size: 13.8px;
+  font-size: 13.5px;
   color: var(--ink);
-  line-height: 1.58;
-}
-.takeaway-next {
-  margin: 5px 0 0;
-  font-size: 13px;
-  font-weight: 650;
-  color: #166534;
   line-height: 1.55;
 }
+.step-takeaway strong {
+  color: #15803d;
+}
+.takeaway-next-inline {
+  display: block;
+  margin-top: 3px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #166534;
+}
 
-/* 原始记录 1 行查证导读 */
+/* 原始记录极简 1 行提示（去框降噪） */
 .raw-guide {
-  margin: 4px 0 10px;
+  margin: 0 0 8px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+/* 3.3 主线与进阶对照分隔符 */
+.conditions-divider {
+  width: 1px;
+  height: 18px;
+  margin: 0 4px;
+  background: var(--line-strong);
+  align-self: center;
+}
+.conditions-label.is-secondary {
+  color: var(--muted);
+  font-weight: 550;
+}
+
+/* 顶栏极简环境标点与折叠页表微调 */
+.pill-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: #16a34a;
+  flex: none;
+}
+.dataset-pill .pill-caret {
+  color: var(--muted);
+  font-weight: 500;
+}
+.pagemap-fold > .pagemap-panel {
+  margin-top: 10px;
+}
+
+/* 历史记录抽屉按实验分类折叠组 */
+.run-group {
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface);
+  overflow: hidden;
+}
+.run-group + .run-group { margin-top: 8px; }
+.run-group > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
   padding: 8px 11px;
-  border-radius: 7px;
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--ink);
   background: var(--surface-soft);
-  border-left: 3px solid var(--accent);
+}
+.run-group.is-other > summary { color: var(--ink-secondary); }
+.run-group > summary span {
+  font-size: 11.5px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.run-group-list {
+  display: grid;
+  gap: 6px;
+  padding: 8px;
+}
+.run-more {
+  border-top: 1px dashed var(--line);
+  margin-top: 2px;
+  padding-top: 6px;
+}
+.run-more > summary {
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--muted);
+  padding: 2px 4px;
+}
+.run-more > .run-group-list {
+  padding: 6px 0 0;
+}
+
+/* 原实验具体信息：1 行折叠条，点开原地查看指导书任务、命令与运行参数 */
+.original-brief-fold {
+  margin: 10px 0 4px;
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-soft);
+  font-size: 13px;
+}
+.original-brief-fold > summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--ink-secondary);
+}
+.original-brief-body {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+  display: grid;
+  gap: 6px;
   font-size: 13px;
   line-height: 1.58;
   color: var(--ink-secondary);
+}
+.original-brief-body p { margin: 0; }
+.inline-ps-fold { margin-top: 4px; }
+
+/* 3.3 弱化“引用本步数据写总结”链接，减少与底部笔记栏重叠感 */
+.lesson-note-action {
+  margin: 10px 0 4px;
+}
+.note-inline-link {
+  display: inline-block;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--accent);
+  text-decoration: none;
+}
+.note-inline-link:hover { text-decoration: underline; }
+
+/* 3.3 下方 8 页 pagemap 核验卡片：紧凑 4 列排布，减少垂直占屏 */
+.demand-reading .pte-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+.demand-reading .pte-cell {
+  padding: 6px 8px;
+  gap: 2px;
+}
+@media (max-width: 720px) {
+  .demand-reading .pte-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* 读数卡片升级：前后变化高亮 + 增量胶囊（点明本步哪一项变了） */
+.sample-readings > div {
+  flex: 1 1 155px;
+  padding: 9px 11px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: rgba(255, 255, 255, .72);
+  transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease;
+}
+.sample-readings > div.is-primary-pair {
+  flex: 1 1 210px;
+  border-color: #dbeafe;
+  background: #ffffff;
+}
+.sample-readings > div.is-changed {
+  border-color: #f59e0b;
+  background: #fffbeb;
+  box-shadow: 0 2px 10px rgba(245, 158, 11, .12);
+  animation: metricPulse .42s ease;
+}
+.reading-explain {
+  display: block;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--accent-hover);
+  margin-bottom: 2px;
+}
+.reading-delta {
+  display: block;
+  margin-top: 3px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.reading-delta.is-up { color: #b45309; }
+.reading-delta.is-down { color: #1d4ed8; }
+@keyframes metricPulse {
+  0% { transform: scale(.98); background: #fef3c7; }
+  100% { transform: scale(1); }
+}
+
+/* 3.3 同一虚拟页“留在原位翻转”生动演示卡（先看第 2 页，再换页对照） */
+.tracker-spotlight {
+  margin: 8px 0 12px;
+  padding: 12px 14px;
+  border: 1px solid #bfdbfe;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #ffffff 0%, #f0f9ff 100%);
+}
+.spot-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  margin-bottom: 10px;
+}
+.spot-page-tag {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink);
+}
+.spot-vaddr {
+  font-size: 12px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: #eff6ff;
+  border: 1px solid #dbeafe;
+  color: var(--accent-hover);
+}
+.spot-flow {
+  display: grid;
+  grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr) minmax(0, 1.15fr);
+  gap: 8px;
+  align-items: stretch;
+}
+.spot-origin, .spot-action, .spot-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+  padding: 9px 11px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+.spot-origin small, .spot-action small {
+  font-size: 11px;
+  color: var(--muted);
+}
+.spot-origin span {
+  font-size: 12.5px;
+  color: var(--ink-secondary);
+}
+.spot-action strong {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink);
+  line-height: 1.45;
+}
+.spot-action.is-action-lit {
+  border-color: #fdba74;
+  background: #fff7ed;
+}
+.spot-action.is-action-lit strong {
+  color: #c2410c;
+  font-weight: 700;
+}
+.spot-card.is-absent {
+  border-style: dashed;
+  border-color: #94a3b8;
+  background: #f8fafc;
+}
+.spot-card.is-present {
+  border-color: #34d399;
+  background: #ecfdf5;
+}
+.spot-card.is-flipped {
+  border-width: 2px;
+  border-color: #10b981;
+  box-shadow: 0 4px 14px rgba(16, 185, 129, .18);
+  animation: spotPop .45s cubic-bezier(.22, 1, .36, 1);
+}
+.spot-card strong {
+  font-size: 13.5px;
+  color: var(--ink);
+}
+.spot-card.is-present strong { color: #065f46; }
+.spot-card > span {
+  font-size: 12px;
+  color: var(--ink-secondary);
+  font-variant-numeric: tabular-nums;
+}
+.spot-flip-badge {
+  align-self: flex-start;
+  margin-bottom: 2px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #10b981;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+}
+@keyframes spotPop {
+  0% { transform: scale(.94); opacity: .75; }
+  60% { transform: scale(1.02); }
+  100% { transform: scale(1); opacity: 1; }
+}
+.spot-coach {
+  margin: 8px 0 0;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--ink-secondary);
+}
+.tracker-switch-wrap {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--line);
+}
+.tracker-switch-note {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+@media (max-width: 780px) {
+  .spot-flow { grid-template-columns: 1fr; }
+}
+
+/* 跨轮并排对照：放到笔记之后，未展开时只作 1 行轻量文字折叠条，彻底退居二线 */
+.replay-comparison:not([open]) {
+  margin-top: 8px;
+  padding: 4px 2px;
+  background: transparent;
+  border: 0;
+}
+.replay-comparison[open] {
+  margin-top: 10px;
+  padding: 12px 16px;
+  background: var(--surface);
+}
+.replay-comparison > summary {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--muted);
 }
 
 /* 3.3 挑一页跨步骤跟踪交互卡 */

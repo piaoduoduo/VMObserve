@@ -35,7 +35,7 @@ export function renderReplayComparison() {
   const defaultRun = hasAnotherCase ? binding.id : runs.find(run => run.id !== binding.id)?.id || binding.id;
   const initial = previous && runs.some(run => run.id === previous.run) ? previous : {run: defaultRun};
   document.querySelector('#content').insertAdjacentHTML('beforeend',
-    '<details class="replay-comparison"><summary>把本步与另一轮实验并排对照</summary>' +
+    '<details class="replay-comparison"><summary>跨轮并排对照（把本步与另一轮历史采样对比）</summary>' +
     '<p class="detail-copy">按采样阶段与父／子进程角色匹配。差值 = 对照 − 当前；缺少数据时保留“未采集”。</p>' +
     '<div class="comparison-pickers"><label>对照记录<select class="comparison-run">' +
     runs.map(run => '<option value="' + esc(run.id) + '" ' + (run.id === initial.run ? 'selected' : '') + '>' +

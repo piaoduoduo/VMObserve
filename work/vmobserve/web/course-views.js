@@ -3,7 +3,7 @@ import { newestReplay, demandEnvironmentReplays, demandProcessCandidates } from 
 import { demandPracticeEvidence, practiceAttemptSchema } from './practice-data.js';
 import { demandPairTimeline, demandMetricData, demandRepeatReadings, demandRepeatMetric, demandMeasurement, demandExerciseReadings, gradeDemandExercise } from './comparison-data.js';
 import { formatHex, normalizePagemap, parseHexBigInt, renderDemandPagemapPanel } from './pagemap-view.js';
-import { buildCodeTrace, renderCodeTracePanel, renderStepPrompt, renderStepTakeaway } from './code-trace.js';
+import { buildCodeTrace, renderCodeTracePanel, renderStepPrompt, renderStepTakeaway, renderOriginalLabBrief } from './code-trace.js';
 
 function renderLayout() {
   const intro = `<div class="course-intro">
@@ -147,22 +147,17 @@ function demandSteps(c) {
     }
     let result;
     if (sample.phase === 'before_alloc') {
-      result = '还没申请目标块，此时整进程占用的物理内存（RSS，即真实分到内存条的部分）共 ' + kib(sample.process_rss_kib) + '。';
+      result = '申请前先看基线：整进程当前 RSS 为 ' + kib(sample.process_rss_kib) + '，下方将对比申请与写入后的变化。';
     } else if (sample.phase === 'allocated') {
-      result = `指针所在的整段映射已有 ${kib(sample.size_kib)}，其中只有 ${kib(sample.rss_kib)} 驻留在物理内存里。下一步开始写，再看 RSS 怎么变。`;
+      result = '只拿到了虚拟地址，物理页几乎还没动——直接对照下方“虚拟空间”与“实际用了多少物理内存”两个数。';
     } else if (sample.phase === 'freed') {
-      result = sample.mapping_present ? `旧地址仍落在一段映射中，整段 RSS 为 ${kib(sample.rss_kib)}。` : '在本轮 smaps 中，旧地址对应的映射已经撤销。';
-      result += sample.mapping_present ? ` 看下方指标：映射大小变为 ${kib(sample.size_kib)}、RSS 为 ${kib(sample.rss_kib)}。` : ' 目标映射已不存在，因此映射大小和 RSS 均无读数。';
-      if (c.data.values) result += ` 释放前共核对 ${c.data.values.checked} 个写入位置，不一致 ${c.data.values.mismatches} 处。`;
+      result = sample.mapping_present ? '旧地址仍留在一段映射内，详情见下方读数。' : '本轮 smaps 里该映射已撤销，虚拟空间和物理驻留均归零。';
+      if (c.data.values) result += ` 释放前校验 ${c.data.values.checked} 处写入，不一致 ${c.data.values.mismatches} 处。`;
     } else {
       const count = demandMeasurement(sample, 'count');
-      result = count === null ? '本步累计写入位置未记录。' : `累计写过 ${count.toLocaleString('zh-CN')} 个位置。`;
-      if (sample.action_major > 0) result += `这一步整个进程记录了 ${sample.action_major} 次主缺页。`;
-      if (sample.huge_kib > 0) {
-        result += ` 原始 smaps 的 AnonHugePages 显示，目标映射用了 ${kib(sample.huge_kib)} 匿名大页。同一大页可以覆盖多个按步长写入的位置。`;
-      } else {
-        result += ' 展开下方“查看这一步的原文”，再点“原始映射 smaps”可以查看整段 RSS 与大页读数。';
-      }
+      const faultText = sample.action_major > 0 ? `（含 ${sample.action_major} 次主缺页）` : '';
+      const hugeNote = sample.huge_kib > 0 ? `；本次启用匿名大页（${kib(sample.huge_kib)}），同大页内邻页会随大页一起驻留` : '';
+      result = `${count === null ? '本步已完成按步长写入' : `本步写入已覆盖 ${count.toLocaleString('zh-CN')} 个页首位置`}${faultText}${hugeNote}——看下方亮起的较上步增量。`;
     }
     return {title, program, kernel, result, sample};
   });
@@ -544,21 +539,57 @@ function demandPolicyPanel(c, sample, rounds, practice) {
   </section>`;
 }
 
-function demandStepReadings(sample, previous) {
+function demandStepReadings(sample, previous, controlled = false) {
+  const prevReady = previous && previous.phase !== 'before_alloc';
+  const sizeVal = demandMeasurement(sample, 'size_kib');
+  const rssVal = demandMeasurement(sample, 'rss_kib');
+  const prevRss = prevReady ? demandMeasurement(previous, 'rss_kib') : null;
+  const rssDelta = rssVal !== null && prevRss !== null ? rssVal - prevRss : null;
+
+  let sizeNote = '先划出的虚拟地址范围';
+  if (sample.phase === 'allocated' && sample.mapping_present) sizeNote = '虚拟地址已登记（先领门牌号）';
+  if (!sample.mapping_present) sizeNote = '目标映射未建立或已撤销';
+
+  let rssDeltaText = '';
+  let rssTone = 'flat';
+  let rssChanged = false;
+  if (sample.phase === 'allocated' && rssVal !== null) {
+    rssDeltaText = rssVal === 0 ? '物理页暂未分配' : '绝大部分尚未驻留';
+    rssTone = 'flat';
+  } else if (rssDelta !== null && rssDelta !== 0) {
+    rssDeltaText = `较上步 ${rssDelta > 0 ? '+' : '−'}${kib(Math.abs(rssDelta))} ${rssDelta > 0 ? '↑' : '↓'}`;
+    rssTone = rssDelta > 0 ? 'up' : 'down';
+    rssChanged = true;
+  } else if (rssDelta === 0 && prevReady) {
+    rssDeltaText = '与上步相同';
+  }
+
+  const hugeVal = demandMeasurement(sample, 'huge_kib');
+  const prevHuge = prevReady ? demandMeasurement(previous, 'huge_kib') : null;
+  const hugeDelta = hugeVal !== null && prevHuge !== null ? hugeVal - prevHuge : null;
+
   const rows = [
-    ['目标映射大小', sample.mapping_present ? kib(demandMeasurement(sample, 'size_kib')) : '无映射'],
-    ['目标映射 RSS', kib(demandMeasurement(sample, 'rss_kib'))]
+    ['目标映射大小', sample.mapping_present ? kib(sizeVal) : '无映射', { primary: true, explain: '程序申请了多大（虚拟空间）', delta: sizeNote, tone: 'flat', changed: sample.phase === 'allocated' || sample.phase === 'freed' }],
+    ['目标映射 RSS', kib(rssVal), { primary: true, explain: '实际用了多少物理内存', delta: rssDeltaText, tone: rssTone, changed: rssChanged }]
   ];
-  if (sample.mapping_present) rows.push(['匿名大页', kib(demandMeasurement(sample, 'huge_kib'))]);
+  if (sample.mapping_present) {
+    rows.push(['匿名大页', kib(hugeVal), hugeDelta > 0 ? { delta: `较上步 +${kib(hugeDelta)} ↑`, tone: 'up', changed: true } : undefined]);
+  }
   if (sample.phase.startsWith('write_')) {
     const current = demandMeasurement(sample, 'count');
     const prior = demandMeasurement(previous, 'count');
     const written = Number.isSafeInteger(current) && Number.isSafeInteger(prior) && current >= prior
       ? (current - prior).toLocaleString('zh-CN') + ' 个' : '—';
-    rows.push(['本步写入位置', written]);
+    rows.push(['本步写入位置', written, { delta: '触发按需调页的写动作', tone: 'up', changed: true }]);
   }
   const faults = demandMeasurement(sample, 'action_minor');
-  rows.push(['本步进程次缺页', faults === null ? '—' : faults.toLocaleString('zh-CN') + ' 次']);
+  const faultChanged = Number.isFinite(faults) && faults > 0 && sample.phase !== 'freed';
+  rows.push([
+    '本步进程次缺页',
+    faults === null ? '—' : faults.toLocaleString('zh-CN') + ' 次',
+    faultChanged ? { delta: '刚新增缺页分配', tone: 'up', changed: true } : undefined
+  ]);
+  if (controlled) return rows;
   return rows;
 }
 
@@ -596,6 +627,73 @@ function renderDemandPageTrackerBody(samples, activePhase, trackKey) {
   };
   const revealedThrough = activePhase === 'freed' ? phaseSamples.length - 1
     : phaseSamples.findIndex(item => item.phase === activePhase);
+  const humanPageName = entry => `第 ${entry.page_index + 1} 页（编号 #${entry.page_index}）`;
+  const activeIdx = phaseSamples.findIndex(item => item.phase === activePhase);
+  const currentSample = activeIdx >= 0 ? phaseSamples[activeIdx] : null;
+  const currentEntry = currentSample ? matchPage(currentSample.entries, selected) : null;
+  const prevSample = activeIdx > 0 ? phaseSamples[activeIdx - 1] : null;
+  const prevEntry = prevSample ? matchPage(prevSample.entries, selected) : null;
+  const allocEntry = phaseSamples[0] ? matchPage(phaseSamples[0].entries, selected) : null;
+
+  // 生成“同一页留在原位翻转”的生动演示卡（绝不提前剧透未来步骤，让老师与零基础同学一眼看清：这页本来没驻留 → 写入后变驻留了）
+  let spotlightHtml = '';
+  if (currentEntry) {
+    const justFlipped = Boolean(!prevEntry?.present && currentEntry.present && activeIdx > 0);
+    const isNowPresent = Boolean(currentEntry.present);
+    const allocStateText = allocEntry
+      ? (allocEntry.present ? '刚申请时已提前驻留' : '刚申请时：还没驻留 (P=0)')
+      : '刚申请时未采到';
+    let actionBadge = '只领了虚拟地址，还没往这页写';
+    let actionLit = false;
+    if (activePhase.startsWith('write_')) {
+      if (justFlipped) {
+        actionBadge = `⚡ 本步写到这一页（p[i * page] = '${activePhase === 'write_quarter' ? 'A' : activePhase === 'write_half' ? 'B' : 'C'}'）`;
+        actionLit = true;
+      } else if (isNowPresent && currentEntry.expected_written === false) {
+        actionBadge = '程序还没写到这页（随邻近分配/大页一起驻留）';
+      } else if (isNowPresent) {
+        actionBadge = '之前已经写过这一页（无需再次缺页）';
+      } else {
+        actionBadge = '本步只写了前面区段，还没写到这一页';
+      }
+    }
+    const cardStateCls = isNowPresent ? (justFlipped ? 'is-present is-flipped' : 'is-present') : 'is-absent';
+    const statusHeadline = isNowPresent ? '已经驻留物理内存' : '还没驻留物理内存';
+    const statusSub = justFlipped
+      ? 'Present 从 0 → 1 · 刚刚分到了物理页！'
+      : isNowPresent
+        ? (currentEntry.pfn ? `Present = 1 · 对应物理页帧 ${formatHex(currentEntry.pfn)}` : 'Present = 1 · 物理页已映射')
+        : 'Present = 0 · 暂未占用内存条';
+    const coachHint = selected.page_index === 1 && !allocEntry?.present
+      ? '先看这页示范：刚申请 512 MiB 时第 2 页还没驻留；切到「写到 ¼」，程序刚写过它，卡片立刻变成已经驻留——你一直盯的是同一页！'
+      : (selected.page_index === 0 && allocEntry?.present
+        ? '这是第 1 页（编号 #0）：分配器建块时写过头部元数据，所以刚申请就已经提前驻留；想看“写后才驻留”，点下方第 2 页 (#1) 对照！'
+        : `你正在对照同一张虚拟页（${humanPageName(selected)}）：观察它在「刚申请」与各次「写入」后是否发生 0 → 1 驻留翻转。`);
+
+    spotlightHtml = `<div class="tracker-spotlight" aria-live="polite">
+      <div class="spot-title-row">
+        <span class="spot-page-tag">${esc(humanPageName(selected))}${selected.label && selected.label !== `第 ${selected.page_index + 1} 页` ? ` · ${esc(selected.label)}` : ''}</span>
+        <code class="spot-vaddr">虚拟地址 ${esc(formatHex(selected.vaddr))}</code>
+      </div>
+      <div class="spot-flow">
+        <div class="spot-origin">
+          <small>起点参考</small>
+          <span>${esc(allocStateText)}</span>
+        </div>
+        <div class="spot-action${actionLit ? ' is-action-lit' : ''}">
+          <small>当前程序动作</small>
+          <strong>${esc(actionBadge)}</strong>
+        </div>
+        <div class="spot-card ${cardStateCls}">
+          ${justFlipped ? '<span class="spot-flip-badge">本步刚驻留 0→1</span>' : ''}
+          <strong>${isNowPresent ? '✅ ' : '⏳ '}${esc(statusHeadline)}</strong>
+          <span>${esc(statusSub)}</span>
+        </div>
+      </div>
+      <p class="spot-coach">${esc(coachHint)}</p>
+    </div>`;
+  }
+
   const timelineHtml = phaseSamples.map(({ phase, label, entries }, index) => {
     const revealed = index <= revealedThrough;
     const entry = revealed ? matchPage(entries, selected) : null;
@@ -619,13 +717,17 @@ function renderDemandPageTrackerBody(samples, activePhase, trackKey) {
 
   return `<div class="tracker-head">
       <strong>跟踪同一虚拟页的驻留状态</strong>
-      <span class="tracker-sub">先选一个抽样页并预测。进入「写到 ¼」后，对照同一地址的 Present 位与写入范围。</span>
+      <span class="tracker-sub">建议先看第 2 页（#1）：看同一张页卡如何从「还没驻留」随写入变成「已经驻留」。</span>
     </div>
-    <div class="tracker-picks" role="group" aria-label="选择跟踪的抽样页">
-      ${baseEntries.map(entry => `<button type="button" class="tracker-pick" data-track-page="${esc(entry.page_index)}" aria-pressed="${entry === selected}">${esc(pageLabel(entry))}</button>`).join('')}
-    </div>
-    <p class="tracker-selected-info">当前抽样页 <strong>${esc(pageLabel(selected))}</strong>（虚拟地址 <code>${esc(formatHex(selected.vaddr))}</code>）</p>
-    <div class="tracker-timeline">${timelineHtml}</div>`;
+    ${spotlightHtml}
+    <p class="tracker-selected-info">当前抽样页 <strong>${esc(pageLabel(selected))}</strong>（虚拟地址 <code>${esc(formatHex(selected.vaddr))}</code>）的四个时刻对照：</p>
+    <div class="tracker-timeline">${timelineHtml}</div>
+    <div class="tracker-switch-wrap">
+      <span class="tracker-switch-note">看懂这一页后，可换其他抽样页对比（<code>#数字</code> 为从 0 起算的页号索引，如 <code>#1</code> 即第 2 页）：</span>
+      <div class="tracker-picks" role="group" aria-label="选择跟踪的抽样页">
+        ${baseEntries.map(entry => `<button type="button" class="tracker-pick" data-track-page="${esc(entry.page_index)}" aria-pressed="${entry === selected}">${esc(pageLabel(entry))}</button>`).join('')}
+      </div>
+    </div>`;
 }
 
 function renderDemandPageTracker(samples, activePhase, trackKey) {
@@ -683,11 +785,14 @@ function renderMemorySteps(c, cases) {
   const switchTab = (label, active, idx, fallbackReplay) => idx >= 0
     ? `<button type="button" data-condition="${idx}" data-reset-step="1" aria-pressed="${active}">${label}</button>`
     : `<a class="condition-tab" href="/labs/3.3?replay=${fallbackReplay}">${label}</a>`;
-  const modeSwitcher = `<div class="lesson-conditions" role="group" aria-label="切换 3.3 子实验"><span class="conditions-label">子实验</span>
-    ${switchTab('按需调页（512 MiB）', demand && !controlled, demand && !controlled ? state.selected : firstDemand, 'demand512')}
-    ${switchTab('透明大页对照（512 MiB）', regularThp, regularThp ? state.selected : firstRegularThp, 'demand512-thp')}
-    ${switchTab('进程级开关对照', processThp, processThp ? state.selected : firstProcessThp, 'demand512-thp-disable')}
-    ${switchTab('栈增长与溢出', !demand, !demand ? state.selected : firstStack, 'stack')}
+  const modeSwitcher = `<div class="lesson-conditions" role="group" aria-label="切换 3.3 子实验">
+    <span class="conditions-label">课内主线</span>
+    ${switchTab('① 512 MiB 按需调页', demand && !controlled, demand && !controlled ? state.selected : firstDemand, 'demand512')}
+    ${switchTab('② 栈增长与溢出', !demand, !demand ? state.selected : firstStack, 'stack')}
+    <span class="conditions-divider" aria-hidden="true"></span>
+    <span class="conditions-label is-secondary">进阶对照</span>
+    ${switchTab('大页开关对照', regularThp, regularThp ? state.selected : firstRegularThp, 'demand512-thp')}
+    ${switchTab('进程禁用反例', processThp, processThp ? state.selected : firstProcessThp, 'demand512-thp-disable')}
   </div>`;
   const controlledSelector = controlled ? `<label class="replay-picker">回放记录 <select id="case-select">${cases.map((item, i) => {
     if (item.suite !== 'demand512' || !item.parameters.thp_advice) return '';
@@ -757,8 +862,24 @@ function renderMemorySteps(c, cases) {
     : renderStepTakeaway(...(stackTakeaways[state.phase] || []));
   const codePanel = renderCodeTracePanel(codeTrace);
 
+  const briefHtml = renderOriginalLabBrief(
+    demand ? (controlled ? 'demand512-thp' : 'demand512') : 'stack',
+    demand
+      ? { thpAdvice: c.parameters.thp_advice, processThp: c.parameters.process_thp }
+      : { limitKib: c.parameters.limit_kib, frameBytes: c.data?.condition?.frame_bytes }
+  );
+
+  const prevSample = state.phase > 0 ? samples[state.phase - 1] : null;
+  const stackSizeDiff = !demand && sample && prevSample ? sample.size_kib - prevSample.size_kib : 0;
+  const stackRssDiff = !demand && sample && prevSample ? sample.rss_kib - prevSample.rss_kib : 0;
+  const stackReadingItems = !demand && sample ? [
+    ['目标映射大小', kib(sample.size_kib), stackSizeDiff ? { primary: true, explain: '栈虚拟区间当前范围', delta: `较上步 +${kib(stackSizeDiff)} ↑`, tone: 'up', changed: true } : { primary: true, explain: '栈虚拟区间当前范围' }],
+    ['目标映射 RSS', kib(sample.rss_kib), stackRssDiff ? { primary: true, explain: '栈实际驻留物理内存', delta: `较上步 +${kib(stackRssDiff)} ↑`, tone: 'up', changed: true } : { primary: true, explain: '栈实际驻留物理内存' }]
+  ] : [];
+
   $('#content').innerHTML = `<section class="seq-reading focused-lesson${demand ? ' demand-reading' : ''}"><header class="focus-intro"><small class="question-kicker">实验 3.3 · ${processThp ? '512 MiB 进程级大页对照' : controlled ? '512 MiB 透明大页对照' : demand ? '按需调页' : '栈增长与溢出'} · ${replayOriginLabel(state.report)}</small><h1>${title}</h1>
-    ${state.phase === 0 ? `<p>${demand ? '先猜一猜：刚拿到 512 MiB 虚拟地址时，物理内存（RSS）到底涨没涨？接着每写一段，看内核怎样按需分物理页。' : '跟着递归一层层往下钻，看栈怎么自动扩张，直到撞穿上限触发 SIGSEGV！'}</p>` : ''}</header>
+    ${state.phase === 0 ? `<p>${demand ? '先猜一猜：刚拿到 512 MiB 虚拟地址时，物理内存（RSS）到底涨没涨？接着每写一段，看内核怎样按需分物理页。' : '跟着递归一层层往下钻，看栈怎么自动扩张，直到撞穿上限触发 SIGSEGV！'}</p>` : ''}
+    ${briefHtml}</header>
     ${modeSwitcher}${stackConditions}${steps.length ? stepNavigation(steps.map(s => s.title), state.phase, 'data-course-step') : ''}
     <section class="seq-panel" id="sequence-result"><div class="panel-title-row"><h2 id="memory-heading">${esc(step?.title || '缺少采样')}</h2>${last ? stackBadge : ''}${controlledSelector}</div>
     ${promptHtml}
@@ -766,18 +887,22 @@ function renderMemorySteps(c, cases) {
     ${controlled ? '<details class="secondary-fold"><summary>查看这一组的单步记录</summary>' : ''}
     ${step ? stepExplanation(step.program, step.kernel, step.result) : missingReading()}
     ${sample && sample.phase !== 'before_alloc' ? sampleReadings(demand
-      ? demandStepReadings(sample, samples[state.phase - 1])
-      : [['目标映射大小', kib(sample.size_kib)], ['目标映射 RSS', kib(sample.rss_kib)]]) : ''}
+      ? demandStepReadings(sample, samples[state.phase - 1], controlled)
+      : stackReadingItems) : ''}
     ${pageTrackerHtml}
-    ${demand && !controlled && sample ? renderDemandPagemapPanel(sample, { caseRecord: c, findings: state.report?.diagnosis?.findings }) : ''}
+    ${demand && !controlled && sample
+      ? (pageTrackerHtml
+        ? `<details class="secondary-fold pagemap-fold" id="demand-pagemap-fold"><summary>进阶核验：查看全部 ${sample.pagemap?.sampled_count || 8} 个抽样页的 PFN 与 64 位页表项明细</summary>${renderDemandPagemapPanel(sample, { caseRecord: c, findings: state.report?.diagnosis?.findings })}</details>`
+        : renderDemandPagemapPanel(sample, { caseRecord: c, findings: state.report?.diagnosis?.findings }))
+      : ''}
     ${step ? `<details class="secondary-fold"><summary>${demand ? '找出本步实际驻留了多少内存' : '核对栈大小和进程结束原因'}</summary>
-      <p class="raw-guide">${demand ? '在映射记录里找 <code>Size</code>（地址范围）、<code>Rss</code>（驻留量）和 <code>AnonHugePages</code>（匿名大页占用）。本步有页表采样时，还能核对抽样页的 Present 位。' : '在映射记录里找 <code>[stack]</code>，再核对栈上限和程序退出码或终止信号。'}</p>
+      <p class="raw-guide">${demand ? '可点下方按钮查看 <code>smaps</code>（Size / Rss / AnonHugePages）与 <code>pagemap</code>（Present 位）。' : '可点下方按钮查看 <code>[stack]</code> 映射大小与退出状态。'}</p>
       <div class="raw-links">${evidenceButtons(c, {...rawOpts, labels: demand
         ? {smaps: '找映射大小和 RSS（smaps）', pagemap: '查抽样页的 Present（pagemap）', jsonl: '核对本步采样读数（JSONL）'}
         : {smaps: '查栈映射（smaps）', jsonl: '查栈上限或退出状态（JSONL）'}}, ['jsonl','smaps','pagemap','kernel'])}</div></details>` : ''}
     ${step && c.validation?.status !== 'passed' ? `<p class="integrity-warning">本次实测与预期有差异。<a href="/#${new URLSearchParams({run:state.id,topic:'evidence'})}">查看核对结果</a></p>` : ''}
     ${controlled ? '</details>' : ''}
-    ${original}${demand && sample ? `<div class="practice-action lesson-note-action"><a class="btn-link" href="${esc(worksheetHref(c, sample))}">引用本步写笔记 →</a><span class="practice-hint">保留本轮案例与当前阶段</span></div>` : ''}
+    ${original}${demand && sample ? `<div class="lesson-note-action"><a class="note-inline-link" href="${esc(worksheetHref(c, sample))}">去笔记页引用本步数据写总结 →</a></div>` : ''}
     ${!controlled && (last || !step) ? lessonPractice(c.suite, demand ? '再跑一次，比较驻留量' : '复做不同栈上限的对照', reading, '', runHint) : ''}
     ${takeawayHtml}
     ${demand && last ? '<p><a href="/labs/3.3?replay=stack">选做：看栈增长与溢出</a></p>' : ''}
@@ -799,6 +924,8 @@ function renderMemorySteps(c, cases) {
     bindDemandEvidencePractice(practice, c, sample?.phase);
     bindDemandProcessPanel(c.parameters, sample?.phase);
   }
+  const inlinePsTarget = $('.brief-original-ps');
+  if (inlinePsTarget) loadOriginalPs(inlinePsTarget);
   if (original) loadOriginalPs($('#demand-original-ps'));
 }
 

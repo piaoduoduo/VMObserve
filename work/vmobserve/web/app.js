@@ -85,21 +85,89 @@ function sortedRuns(runs) {
   });
 }
 
+function partitionEssentialRuns(items) {
+  // 每个实验分组默认只展示最低需要的核心记录：当前正在看的记录 + 各环境/条件最新 1 份代表样例；其余收进“更多历史记录”
+  const primary = [];
+  const extra = [];
+  const seenKeys = new Set();
+  for (const r of items) {
+    const isCurrent = r.id === state.id;
+    const isExample = r.group === 'example';
+    const envKey = `${r.group === 'example' ? 'example' : 'local'}::${friendlyDistro(r.distribution)}::${r.execution_context || ''}`;
+    if (isCurrent) {
+      primary.push(r);
+      seenKeys.add(envKey);
+    } else if (isExample && !seenKeys.has(envKey) && primary.length < 3) {
+      primary.push(r);
+      seenKeys.add(envKey);
+    } else if (!isExample && !seenKeys.has('latest-live') && primary.length < 3) {
+      // 若无内置样例覆盖或刚跑了最新本机实测，仅保留最新 1 份
+      if (!items.some(x => x.group === 'example') || primary.length < 2) {
+        primary.push(r);
+        seenKeys.add('latest-live');
+      } else {
+        extra.push(r);
+      }
+    } else {
+      extra.push(r);
+    }
+  }
+  return { primary, extra };
+}
+
 function history() {
   const filter = $('#environment').value;
   const list = sortedRuns(state.runs).filter(r => filter === 'all' || r.group === filter);
-  $('#runs').innerHTML = list.map(r => {
-    const tag = {example: '课内推荐样例 · ', external: '外部记录 · '}[r.group] || '';
+  if (!list.length) {
+    $('#runs').innerHTML = '<p class="history-empty">当前筛选下没有记录。</p>';
+    return;
+  }
+  const renderRow = (r, compatible) => {
+    const tag = {example: '内置样例 · ', external: '外部记录 · '}[r.group] || '';
     const distro = friendlyDistro(r.distribution);
     const time = friendlyTime(r.run_id, true);
     const statusText = labels[r.status] || r.status;
-    const compatible = supports(r, state.tab);
     return `<button class="run-row${compatible ? '' : ' run-other'}" data-run="${esc(r.id)}" aria-current="${r.id === state.id}">
-      <strong>${esc(topics[topicFor(r)])}${compatible ? '' : '（其他实验）'}</strong>
-      <span>${esc(tag + distro)}</span>
+      <strong>${esc(tag + distro)}</strong>
       <span>${esc(time)} · ${r.count} 组 · ${esc(statusText)}</span>
     </button>`;
-  }).join('') || '<p class="history-empty">当前筛选下没有记录。</p>';
+  };
+  const renderGroup = (label, items, compatible, openByDefault) => {
+    const { primary, extra } = partitionEssentialRuns(items);
+    const countText = extra.length ? `${primary.length} 份核心 · 共 ${items.length} 份` : `${items.length} 份`;
+    return `<details class="run-group${compatible ? '' : ' is-other'}"${openByDefault ? ' open' : ''}>
+      <summary><strong>${esc(label)}</strong><span>${countText}</span></summary>
+      <div class="run-group-list">
+        ${primary.map(r => renderRow(r, compatible)).join('')}
+        ${extra.length ? `<details class="run-more"><summary>更多历史记录（${extra.length} 份）</summary>
+          <div class="run-group-list">${extra.map(r => renderRow(r, compatible)).join('')}</div>
+        </details>` : ''}
+      </div>
+    </details>`;
+  };
+
+  const currentTabName = topics[state.tab] || '当前实验';
+  const matched = list.filter(r => supports(r, state.tab));
+  const others = list.filter(r => !supports(r, state.tab));
+
+  const sections = [];
+  if (matched.length) {
+    sections.push(renderGroup(currentTabName, matched, true, true));
+  }
+
+  // 其余记录按实验类型分组折叠，避免长列表干扰查找
+  const byCategory = new Map();
+  for (const r of others) {
+    const key = topicFor(r);
+    const label = topics[key] || '其他实验';
+    if (!byCategory.has(label)) byCategory.set(label, []);
+    byCategory.get(label).push(r);
+  }
+  for (const [label, items] of byCategory) {
+    const hasActive = items.some(r => r.id === state.id);
+    sections.push(renderGroup(label, items, false, hasActive));
+  }
+  $('#runs').innerHTML = sections.join('');
 }
 
 function linkedPosition() {
@@ -343,8 +411,8 @@ function render() {
     : singleMode === 'group3' ? '重新采集第 3 组' : singleMode ? '重新采集本项实验' : '采集整套实验';
   savePosition();
   if (!focused) attachReplayFlow();
-  renderReplayComparison();
   renderReplayNotes();
+  renderReplayComparison();
   evidenceRequest++;
   $('#copy-replay').disabled = false;
   $('#copy-status').textContent = '';
@@ -740,7 +808,8 @@ function jobUI() {
     button.disabled = true;
     button.textContent = '正在运行…';
   }
-  const showBanner = Boolean(job);
+  const isLegacyDone = ['completed', 'completed_with_deviations'].includes(job?.status) && job.id !== activeJobId;
+  const showBanner = Boolean(job) && !isLegacyDone;
   $('#job').hidden = !showBanner;
   if (!showBanner) return;
   $('#job').innerHTML = `<span>采集任务 ${esc(job.id)} · ${esc(labels[job.status] || job.status)}</span>
