@@ -5,7 +5,9 @@ import {
   renderCodeTracePanel,
   renderStepPrompt,
   renderStepTakeaway,
-  renderCowContextBadges
+  renderCowContextBadges,
+  isCodeTraceOpen,
+  setCodeTraceOpen
 } from '../work/vmobserve/web/code-trace.js';
 
 test('sequence 源码追踪：6 步高亮推进并动态标注实测指针地址', () => {
@@ -78,16 +80,30 @@ test('cow 源码追踪：区分父/子视角与零改写对照分支', () => {
   assert.match(tZero.lines[10].note, /父进程（未改写）/);
 });
 
-test('thp 源码追踪：区分 sparse 与 full 写入步长', () => {
+test('thp 源码追踪：体现预留对齐两步与 sparse/full 写入步长', () => {
   const tSparse = buildCodeTrace('thp', 2, { pattern: 'sparse' });
-  assert.match(tSparse.lines[4].code, /2 \* MiB/);
-  assert.equal(tSparse.lines[4].state, 'current');
+  assert.match(tSparse.lines[1].code, /PROT_NONE/);
+  assert.match(tSparse.lines[2].code, /align_up/);
+  assert.match(tSparse.lines[5].code, /2 \* MiB/);
   assert.equal(tSparse.lines[5].state, 'current');
+  assert.equal(tSparse.lines[6].state, 'current');
 
   const tFull = buildCodeTrace('thp', 3, { pattern: 'full' });
-  assert.match(tFull.lines[4].code, /4096/);
-  assert.equal(tFull.lines[4].state, 'done');
-  assert.equal(tFull.lines[7].state, 'current');
+  assert.match(tFull.lines[5].code, /4096/);
+  assert.equal(tFull.lines[5].state, 'done');
+  assert.equal(tFull.lines[8].state, 'current');
+});
+
+test('折叠源码面板跨步骤保持展开状态', () => {
+  const trace = buildCodeTrace('sequence', 2, { allocations: ['55a0', '7f10', '7f20'] });
+  setCodeTraceOpen(false);
+  assert.equal(isCodeTraceOpen(), false);
+  assert.doesNotMatch(renderCodeTracePanel(trace), /<details class="code-trace-panel" open/);
+
+  setCodeTraceOpen(true);
+  assert.equal(isCodeTraceOpen(), true);
+  assert.match(renderCodeTracePanel(trace), /<details class="code-trace-panel" open/);
+  setCodeTraceOpen(false);
 });
 
 test('HTML 渲染助手：折叠面板结构完整、含当前行预览且正确转义特殊字符', () => {

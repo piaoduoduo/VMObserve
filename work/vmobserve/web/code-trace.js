@@ -1,5 +1,27 @@
 import { esc, kib } from './ui.js';
 
+let codeTraceExpanded = false;
+
+if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+  document.addEventListener('toggle', event => {
+    const target = event.target;
+    if (target?.classList?.contains('code-trace-panel')) {
+      codeTraceExpanded = Boolean(target.open);
+    }
+  }, true);
+}
+
+/**
+ * 读取/设置折叠源码面板的跨步骤展开状态（学生主动展开后，翻步保持展开）。
+ */
+export function isCodeTraceOpen() {
+  return codeTraceExpanded;
+}
+
+export function setCodeTraceOpen(open) {
+  codeTraceExpanded = Boolean(open);
+}
+
 /**
  * 将十六进制指针统一格式化为 0x... 便于在源码行尾标注实测地址。
  * @param {string|null|undefined} addr
@@ -198,12 +220,13 @@ export function buildCodeTrace(experiment, stepKey, runtime = {}) {
     };
   }
 
-  // thp
+  // thp（严格对照 work/proj5-round2/thp_probe.c：先预留 PROT_NONE 空间，再算 2 MiB 对齐地址）
   const pattern = runtime.pattern === 'full' ? 'full' : 'sparse';
   const strideExpr = pattern === 'sparse' ? '2 * MiB /* 每大页只写 1 字节 */' : '4096 /* 逐基础页写 */';
   const raw = [
     '/* 拓展实验：透明大页 THP 双组对照（32 MiB） */',
-    'p = mmap(NULL, 32*MiB, RW, PRIVATE|ANON, -1, 0); /* 2MiB对齐 */',
+    'base = mmap(NULL, reserve, PROT_NONE, PRIVATE|ANON, -1, 0); /* 先预留空间 */',
+    'p = align_up(base + page, 2*MiB); mprotect(p, 32*MiB, RW);  /* 再算 2MiB 对齐 */',
     'madvise(p, 32*MiB, use_thp ? MADV_HUGEPAGE : MADV_NOHUGEPAGE);',
     '/* ② 写入前：先采一次 smaps，核对 Size 与 RSS */',
     `for (size_t off = 0; off < 32*MiB; off += ${strideExpr})`,
@@ -213,10 +236,10 @@ export function buildCodeTrace(experiment, stepKey, runtime = {}) {
   ];
   const step = Number(stepKey) || 0;
   const map = [
-    { done: [], cur: [2, 3], cap: '两组划出完全一样的 32 MiB 地盘，唯一手脚就是把大页开关一关一开！' },
-    { done: [2, 3], cur: [4], cap: '动手写入前先拍底照：32 MiB 虚拟地址挂好了，物理内存却几乎是 0。' },
-    { done: [2, 3, 4], cur: [5, 6], cap: '两组跑完一模一样的写入循环——立刻见分晓：4 KiB 小页 vs 2 MiB 大页差多少！' },
-    { done: [2, 3, 4, 5, 6], cur: [7, 8], cap: '逐个读回算总和：结果分毫不差，说明底层换了大页，程序自己完全无感。' }
+    { done: [], cur: [2, 3, 4], cap: '先预留冗余虚拟空间并算出 2 MiB 对齐的 32 MiB 区间，再只切换 madvise 大页开关！' },
+    { done: [2, 3, 4], cur: [5], cap: '动手写入前先拍底照：32 MiB 虚拟地址挂好了，物理内存却几乎是 0。' },
+    { done: [2, 3, 4, 5], cur: [6, 7], cap: '两组跑完一模一样的写入循环——立刻见分晓：4 KiB 小页 vs 2 MiB 大页差多少！' },
+    { done: [2, 3, 4, 5, 6, 7], cur: [8, 9], cap: '逐个读回算总和：结果分毫不差，说明底层换了大页，程序自己完全无感。' }
   ];
   const spec = map[Math.min(Math.max(0, step), map.length - 1)];
   return {
@@ -227,17 +250,19 @@ export function buildCodeTrace(experiment, stepKey, runtime = {}) {
 }
 
 /**
- * 渲染可折叠的同屏 C 源码步进高亮卡片（默认折叠并在标题栏预览当前执行行，点击展开看完整上下文）。
+ * 渲染可折叠的同屏 C 源码步进高亮卡片（默认折叠并在标题栏预览当前执行行，展开后翻步保持展开）。
  * @param {ReturnType<typeof buildCodeTrace>} trace
+ * @param {{ open?: boolean }} [options]
  * @returns {string}
  */
-export function renderCodeTracePanel(trace) {
+export function renderCodeTracePanel(trace, options = {}) {
   if (!trace?.lines?.length) return '';
+  const isOpen = typeof options.open === 'boolean' ? options.open : codeTraceExpanded;
   const activeLines = trace.lines.filter(line => line.state === 'current');
   const previewLine = activeLines.find(line => !line.code.trim().startsWith('/*')) || activeLines[0] || trace.lines[0];
   const previewSnippet = previewLine ? previewLine.code.trim() : '';
   const previewNum = previewLine ? `第 ${previewLine.num} 行` : '';
-  return `<details class="code-trace-panel" aria-label="${esc(trace.title)}">
+  return `<details class="code-trace-panel"${isOpen ? ' open' : ''} aria-label="${esc(trace.title)}">
     <summary class="code-trace-summary">
       <span class="code-trace-badge">C 源码</span>
       <span class="code-trace-current-preview">
