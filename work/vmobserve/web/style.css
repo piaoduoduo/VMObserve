@@ -779,6 +779,62 @@ h3 { font-size: 16.5px; line-height: 1.38; margin: 6px 0; }
 .sequence-controls { display: flex; align-items: center; gap: 12px 16px; flex-wrap: wrap; }
 .nav-link { color: var(--accent); font-weight: 650; text-decoration: none; }
 .nav-link:hover { text-decoration: underline; text-underline-offset: 4px; }
+
+/* 课程页、回放结束页共用导航外观；正文链接保持轻量。 */
+.replay-return {
+  display: inline-flex;
+  align-items: center;
+  margin-bottom: 10px;
+  font-size: 13px;
+}
+.course-intro > .replay-return { display: flex; width: fit-content; }
+.replay-navigation {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 20px;
+}
+.replay-nav-item,
+.seq-navigation a.btn-link {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--ink-secondary);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+  transition: background-color .16s ease, border-color .16s ease;
+}
+.replay-nav-item { display: grid; gap: 3px; padding: 12px 16px; }
+.replay-nav-caption { color: var(--muted); font-size: 12px; }
+.replay-nav-title { font-size: 14px; font-weight: 600; }
+.replay-nav-item.is-next { grid-column: 2; }
+.replay-nav-item.is-next,
+.seq-navigation a.btn-link.primary {
+  background: var(--accent-soft);
+  border-color: #dbeafe;
+  color: var(--accent-hover);
+}
+.replay-nav-item:hover,
+.seq-navigation a.btn-link:hover { background: var(--accent-soft); border-color: #93c5fd; color: var(--accent-hover); }
+.replay-nav-item.is-next:hover,
+.seq-navigation a.btn-link.primary:hover { background: #dbeafe; }
+.lab31-replay .detail-copy > a {
+  color: var(--accent-hover);
+  text-decoration: underline;
+  text-decoration-color: #bfdbfe;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+.lab31-replay .detail-copy > a:hover { text-decoration-color: currentColor; }
+@media (max-width: 600px) {
+  .replay-navigation { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .replay-nav-item.is-next { grid-column: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .replay-nav-item,
+  .seq-navigation a.btn-link { transition: none; }
+}
 .selector { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; font-weight: 650; }
 .selector select { min-width: 210px; }
 
@@ -1113,9 +1169,8 @@ dialog::backdrop { background: rgba(15, 23, 42, .48); }
 .lab-observation h2 { font-size: 18.5px; }
 .lab-observation td { white-space: pre-wrap; overflow-wrap: anywhere; }
 .lab-observation td:first-child { min-width: 8em; }
-.lab-actions, .lab-neighbours { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
-.lab-actions:not(:empty), .lab-neighbours { margin-top: 16px; }
-.lab-neighbours { justify-content: space-between; }
+.lab-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
+.lab-actions:not(:empty) { margin-top: 16px; }
 #lab-job:empty { display: none; }
 
 /* Course directory */
@@ -1762,11 +1817,118 @@ body:has(.sequence-tutorial, .focused-lesson) .dataset-pill { padding: 4px 10px;
 .practice-review-page #practice-review-table td:nth-child(2) { overflow-wrap: anywhere; }
 .practice-review-page td:last-child { min-width: 14em; }
 
-.demand-environment { padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-soft); margin-top: 10px; }
+.demand-environment {
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: linear-gradient(135deg, var(--surface), var(--surface-soft));
+  margin-top: 12px;
+}
 .demand-environment .detail-copy { margin: 0; overflow-wrap: anywhere; }
-.demand-environments { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
-.demand-environments > * { padding: 5px 9px; border: 1px solid var(--line); border-radius: 7px; font-size: 13px; }
-.demand-environments [aria-current="true"] { background: var(--accent-soft); border-color: var(--accent); font-weight: 600; }
+.demand-environments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  width: fit-content;
+  max-width: 100%;
+  padding: 5px;
+  margin: 12px 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #f1f5f9;
+}
+.demand-environments > * {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  max-width: 100%;
+  padding: 8px 13px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  color: var(--ink-secondary);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+  text-decoration: none;
+}
+.demand-environments > a {
+  background: var(--surface);
+  border-color: var(--line);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, .04);
+  transition: background-color .16s ease, border-color .16s ease, color .16s ease, box-shadow .16s ease;
+}
+.demand-environments > a:hover {
+  background: var(--accent-soft);
+  border-color: #93c5fd;
+  color: var(--accent-hover);
+  box-shadow: 0 2px 5px rgba(37, 99, 235, .08);
+}
+.demand-environments [aria-current="true"] {
+  background: var(--accent-soft);
+  border-color: #bfdbfe;
+  color: var(--accent-hover);
+}
+.demand-environments [aria-current="true"]::before {
+  content: "";
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, .1);
+}
+.demand-environments + .detail-copy { font-size: 12px; }
+
+/* 对照页辅助导航与选做入口共用按钮外观，保留原有链接行为。 */
+.demand-policy > .detail-copy > a,
+.demand-reading #sequence-result > p > a[href="/labs/3.3?replay=stack"] {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  max-width: 100%;
+  padding: 8px 13px;
+  border: 1px solid #dbeafe;
+  border-radius: 10px;
+  background: var(--accent-soft);
+  color: var(--accent-hover);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+  text-decoration: none;
+  transition: background-color .16s ease, border-color .16s ease, box-shadow .16s ease;
+}
+.demand-policy > .detail-copy > a::after,
+.demand-reading #sequence-result > p > a[href="/labs/3.3?replay=stack"]::after {
+  content: "→";
+  flex: none;
+}
+.demand-policy > .detail-copy > a:hover,
+.demand-reading #sequence-result > p > a[href="/labs/3.3?replay=stack"]:hover {
+  background: #dbeafe;
+  border-color: #93c5fd;
+  box-shadow: 0 2px 5px rgba(37, 99, 235, .08);
+}
+.demand-environments > a:active,
+.demand-policy > .detail-copy > a:active,
+.demand-reading #sequence-result > p > a[href="/labs/3.3?replay=stack"]:active {
+  background: #dbeafe;
+  box-shadow: inset 0 1px 2px rgba(37, 99, 235, .12);
+}
+@media (max-width: 600px) {
+  .demand-environments,
+  .demand-environments > * { width: 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .demand-environments > a,
+  .demand-policy > .detail-copy > a,
+  .demand-reading #sequence-result > p > a[href="/labs/3.3?replay=stack"] { transition: none; }
+}
 
 .demand-chart-toolbar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px 14px; padding-block: 4px; }
 .demand-chart-toolbar label { font-size: 13px; font-weight: 650; }

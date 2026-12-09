@@ -47,6 +47,16 @@ const replayTasks = {
   '4.3': [['打开用户级线程调度回放', 'group4', 'g4-uthread']],
   '4.4': [['打开管道读写端回放', 'group4', 'g4-pipe'], ['打开共享账户与条件等待', 'group4', 'g4-bank']]
 };
+const fullDirectoryStateKey = 'vmobserve-full-directory-open-v1';
+const chapterStateKey = group => `vmobserve-course-chapter-${group}-open-v1`;
+const activeCourseGroupKey = 'vmobserve-active-course-group-v1';
+let activeCourseGroup = null;
+
+function courseGroup(id, topic) {
+  const group = id?.match(/^([1-7])\./)?.[1];
+  if (group) return group;
+  return id === 'extensions' || extensions.some(item => item.topic === topic) ? 'extensions' : null;
+}
 
 export function directory(active) {
   const rail = $('.course-rail');
@@ -79,13 +89,46 @@ export function directory(active) {
         <div id="full-directory"></div>
       </details>
     </nav>`);
+  const fullDirectory = $('.full-directory');
+  let chapters = [];
+  try {
+    const saved = sessionStorage.getItem(fullDirectoryStateKey);
+    if (saved !== null) fullDirectory.open = saved === 'true';
+    activeCourseGroup = sessionStorage.getItem(activeCourseGroupKey) || null;
+  } catch {}
+  const rememberDirectoryState = () => {
+    try {
+      sessionStorage.setItem(fullDirectoryStateKey, String(fullDirectory.open));
+      chapters.forEach(chapter =>
+        sessionStorage.setItem(chapterStateKey(chapter.dataset.courseGroup), String(chapter.open)));
+    } catch {}
+  };
+  fullDirectory.addEventListener('toggle', rememberDirectoryState);
   const menu = $('#toggle-directory');
   const setMenu = open => {
     menu.setAttribute('aria-expanded', String(open));
     rail.classList.toggle('menu-open', open);
   };
   menu.onclick = () => setMenu(menu.getAttribute('aria-expanded') === 'false');
-  $('#rail-navigation').addEventListener('click', event => { if (event.target.closest('a')) setMenu(false); });
+  $('#rail-navigation').addEventListener('click', event => {
+    if (event.target.closest('a')) {
+      rememberDirectoryState();
+      setMenu(false);
+    }
+  });
+  $('#content').addEventListener('click', event => {
+    if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    const link = event.target.closest('.lab-neighbours a, .replay-navigation a, .seq-navigation a');
+    if (!link || !activeCourseGroup) return;
+    const destination = new URL(link.href, location.href);
+    const targetGroup = courseGroup(destination.pathname.startsWith('/labs/') ? destination.pathname.slice(6) : null,
+      new URLSearchParams(destination.hash.slice(1)).get('topic'));
+    if (destination.origin !== location.origin || !targetGroup || targetGroup === activeCourseGroup) return;
+    // 顺序前后入口及回放结束的继续入口只收起离开的组，目录切换不触发。
+    const previousChapter = chapters.find(chapter => chapter.dataset.courseGroup === activeCourseGroup);
+    if (previousChapter) previousChapter.open = false;
+    rememberDirectoryState();
+  });
   const select = $('#mobile-directory');
   select.innerHTML = '<option value="">学习总览（首页）</option>';
   const focusIds = ['3.2', '3.3'];
@@ -101,16 +144,33 @@ export function directory(active) {
   $('#full-directory').replaceChildren();
   groups.forEach((name, i) => {
     const chapter = labs.filter(([id]) => Number(id[0]) === i + 1);
-    $('#full-directory').insertAdjacentHTML('beforeend', `<details class="chapter-menu">
+    $('#full-directory').insertAdjacentHTML('beforeend', `<details class="chapter-menu" data-course-group="${i + 1}">
       <summary>第 ${i + 1} 组 · ${esc(name)}</summary>
       ${chapter.map(([id, title]) => `<a class="rail-link" data-lab="${id}" href="/labs/${id}"><em>${id}</em>${esc(title)}</a>`).join('')}
+    </details>`);
+    if (i === 2) $('#full-directory').insertAdjacentHTML('beforeend', `<details class="chapter-menu" data-course-group="extensions">
+      <summary>拓展实验</summary>
+      <a class="rail-link" data-lab="extensions" href="/labs/extensions"><em>总览</em>拓展实验目录</a>
+      ${extensions.map(item => `<a class="rail-link" data-topic="${item.topic}" href="${esc(item.href)}"><em>${item.code}</em>${item.label}</a>`).join('')}
     </details>`);
     const items = chapter.filter(([id]) => !focusIds.includes(id));
     select.insertAdjacentHTML('beforeend', `<optgroup label="${name}">${items.map(([id, title]) =>
       `<option value="${id}">${id} ${title}</option>`).join('')}</optgroup>`);
   });
+  chapters = [...document.querySelectorAll('#full-directory .chapter-menu')];
+  chapters.forEach(chapter => {
+    try {
+      // 沿用此前已经保存的第三组状态，其余组使用同一套按组保存逻辑。
+      const group = chapter.dataset.courseGroup;
+      const saved = sessionStorage.getItem(chapterStateKey(group))
+        ?? (group === '3' ? sessionStorage.getItem('vmobserve-memory-chapter-open-v1') : null);
+      if (saved !== null) chapter.open = saved === 'true';
+    } catch {}
+    chapter.addEventListener('toggle', rememberDirectoryState);
+  });
   select.insertAdjacentHTML('beforeend', '<option value="evidence">原始证据</option><option value="lesson">3.3 思考与笔记</option>');
   select.onchange = () => {
+    rememberDirectoryState();
     setMenu(false);
     if (select.value === 'evidence') { location.assign('/#topic=evidence'); return; }
     if (select.value === 'lesson') { location.assign('/lesson'); return; }
@@ -122,20 +182,25 @@ export function directory(active) {
 
 export function markLab(id, topic) {
   document.querySelectorAll('.rail-nav [aria-current]').forEach(a => a.removeAttribute('aria-current'));
-  let link = null;
+  let links = [];
   if (id === 'home') {
-    link = document.querySelector('[data-nav="home"]');
+    links = [...document.querySelectorAll('[data-nav="home"]')];
   } else if (id) {
-    link = [...document.querySelectorAll('[data-lab]')].find(a => a.dataset.lab === id);
+    links = [...document.querySelectorAll('[data-lab]')].filter(a => a.dataset.lab === id);
   } else if (topic) {
-    link = [...document.querySelectorAll('[data-topic]')].find(a => a.dataset.topic === topic);
+    links = [...document.querySelectorAll('[data-topic]')].filter(a => a.dataset.topic === topic);
   }
-  if (link) {
+  for (const link of links) {
     link.setAttribute('aria-current', 'page');
-    let chapter = link.closest('details');
-    while (chapter) {
-      chapter.open = true;
-      chapter = chapter.parentElement.closest('details');
+  }
+  if (id || topic) {
+    const group = courseGroup(id, topic);
+    const enteringGroup = group && group !== activeCourseGroup;
+    activeCourseGroup = group;
+    try { sessionStorage.setItem(activeCourseGroupKey, group || ''); } catch {}
+    if (enteringGroup && $('.full-directory')?.open) {
+      const chapter = links.find(link => link.closest('#full-directory'))?.closest('.chapter-menu');
+      if (chapter && !chapter.open) chapter.open = true;
     }
   }
   $('#mobile-directory').value = id && id !== 'home' ? id : topic === 'evidence' ? topic : extensions.find(item => item.topic === topic)?.topic || '';
@@ -347,7 +412,17 @@ export function renderTaskDirectory(id) {
           <a class="focus-row-action" aria-label="${esc(item.actionText || '进入回放')} · ${esc(item.label)}" href="${esc(item.href)}">${esc(item.actionText || '进入回放')}</a>
         </article>
       `).join('')}
-    </section>`;
+    </section>
+    ${focus ? '' : `<nav class="replay-navigation" aria-label="拓展实验前后导航">
+      <a class="replay-nav-item" href="/labs/3.3?replay=demand512">
+        <span class="replay-nav-caption">上一项</span>
+        <span class="replay-nav-title">← 3.3 按需调页与栈增长</span>
+      </a>
+      <a class="replay-nav-item is-next" href="/labs/4.1">
+        <span class="replay-nav-caption">下一项</span>
+        <span class="replay-nav-title">4.1 创建、替换与回收进程 →</span>
+      </a>
+    </nav>`}`;
 }
 
 export async function showLab(id, preferredId) {
@@ -361,7 +436,10 @@ export async function showLab(id, preferredId) {
   const options = systems ? [['打开完整交互记录与原始文件', 'systems', id.startsWith('5.') ? 'sync' : 'io']] : replayTasks[id] || [];
   const replays = options.map(([label, topic, suite]) => ({ label, ...newestReplay(id, topic, suite, preferredId) })).filter(x => x.run);
   const pos = labs.indexOf(row);
-  const neighbour = (n, label) => n ? `<a class="nav-link" href="/labs/${n[0]}">${label} · ${n[0]} ${n[1]}</a>` : '';
+  const neighbour = (n, label, next = false) => n ? `<a class="replay-nav-item${next ? ' is-next' : ''}" href="/labs/${n[0]}">
+    <span class="replay-nav-caption">${label}</span>
+    <span class="replay-nav-title">${next ? '' : '← '}${n[0] === 'extensions' ? '' : n[0] + ' '}${n[1]}${next ? ' →' : ''}</span>
+  </a>` : '';
   const runMode = systems ? 'lab-' + id : id.startsWith('4.') ? 'group4' : ({ '3.1': 'group3', '3.2': 'sequence', '3.3': 'group3' })[id];
   const canRunLab = Boolean(runMode) && canCollect(state.config);
 
@@ -389,7 +467,7 @@ export async function showLab(id, preferredId) {
     <p id="lab-job" role="status"></p>
   </section>
   <div class="explanation-box"><span class="explain-tag">写报告时想一想</span><p>${question}</p>${id === '3.3' ? '<p class="detail-copy"><a class="nav-link" href="/lesson">去记录预测与导出思考题笔记 →</a></p>' : ''}</div>
-  <nav class="lab-neighbours" aria-label="相邻实验">${id !== '3.2' ? neighbour(labs[pos - 1], '上一项') : ''}${id !== '3.3' ? neighbour(labs[pos + 1], '下一项') : ''}</nav>`;
+  <nav class="lab-neighbours replay-navigation" aria-label="相邻实验">${id !== '3.2' ? neighbour(id === '4.1' ? ['extensions', '拓展实验'] : labs[pos - 1], '上一项') : ''}${id !== '3.3' ? neighbour(labs[pos + 1], '下一项', true) : ''}</nav>`;
   if (id === '3.3') {
     if (location.hash === '#original-demand') $('#original-demand').open = true;
     loadOriginalPs($('#lab-original-ps'));

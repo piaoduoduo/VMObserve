@@ -1,12 +1,42 @@
 import { $, state, labels, esc, kib, table, api, download, canCollect, demandCollectionMode, runTargetLabel, diagnosisHTML, findingFor, evidenceButtons, loadOriginalPs, stepNavigation, stepExplanation, stepControls, sampleReadings, lessonPractice, missingReading, demandPair, url, replayOriginLabel } from './ui.js';
-import { newestReplay, demandEnvironmentReplays, demandProcessCandidates } from './curriculum.js';
+import { newestReplay, viewCases, demandEnvironmentReplays, demandProcessCandidates } from './curriculum.js';
 import { demandPracticeEvidence, practiceAttemptSchema } from './practice-data.js';
 import { demandPairTimeline, demandMetricData, demandRepeatReadings, demandRepeatMetric, demandMeasurement, demandExerciseReadings, gradeDemandExercise } from './comparison-data.js';
 import { formatHex, normalizePagemap, parseHexBigInt, renderDemandPagemapPanel } from './pagemap-view.js';
 import { buildCodeTrace, renderCodeTracePanel, renderStepPrompt, renderStepTakeaway, renderOriginalLabBrief } from './code-trace.js';
 
+const lab31Return = '<a class="nav-link replay-return" href="/labs/3.1">← 返回 3.1 实验任务</a>';
+
+function lab31Navigation(current) {
+  const pages = [
+    { suite: 'layout', topic: 'layout', title: '程序地址分布' },
+    { suite: 'link-dynamic', topic: 'group3', title: '动态链接映射' },
+    { suite: 'link-static', topic: 'group3', title: '静态链接映射' }
+  ];
+  const position = pages.findIndex(page => page.suite === current.suite);
+  if (position < 0) return '';
+  const link = (page, next) => {
+    if (!page) return '';
+    const index = viewCases(state.report.cases, page.topic, item => item.suite).findIndex(item =>
+      item.suite === page.suite && item.parameters.repeat === current.parameters.repeat);
+    const href = page.href || (index >= 0
+      ? '/#' + new URLSearchParams({ run: state.id, topic: page.topic, case: index })
+      : newestReplay('3.1', page.topic, page.suite, state.id)?.href);
+    if (!href) return '';
+    return `<a class="replay-nav-item${next ? ' is-next' : ''}" href="${esc(href)}">
+      <span class="replay-nav-caption">${next ? '接着看' : '上一项'}</span>
+      <span class="replay-nav-title">${next ? '' : '← '}${esc(page.title)}${next ? ' →' : ''}</span>
+    </a>`;
+  };
+  return `<nav class="replay-navigation" aria-label="3.1 回放导览">
+    ${link(pages[position - 1], false)}
+    ${link(pages[position + 1] || { title: '3.2 连续三次 malloc', href: '/labs/3.2?replay=sequence' }, true)}
+  </nav>`;
+}
+
 function renderLayout() {
   const intro = `<div class="course-intro">
+    ${lab31Return}
     <small class="question-kicker">实验 3.1 · 虚拟地址与映射</small>
     <h2>程序里的地址都在哪里？</h2>
     <p>对照《第七章 主存管理》课件第 9、12、43–49 页，先想一想：程序的函数代码和栈上的局部变量能放在同一块可写内存里吗？只读常量应该是什么权限？</p>
@@ -59,7 +89,7 @@ function renderLayout() {
   const repeats = cases.filter(item => item.data).map(item => [`第 ${item.parameters.repeat} 次`, ...['function', 'stack'].map(symbol => '0x' + item.data.samples.find(s => s.symbol === symbol).address)]);
   const findings = findingFor([c.id], ['address_mapping', 'layout_permissions', 'incomplete_evidence']);
 
-  $('#content').innerHTML = intro + `<div class="experiment"><div class="observation">
+  $('#content').innerHTML = intro + `<div class="experiment lab31-replay"><div class="observation">
     ${selector}
     <p class="muted">当前进程 PID ${esc(d?.condition.pid ?? '未知')} · ${c.validation.status === 'passed' ? '权限检查通过' : '权限与常见默认值不同'}</p>
     ${addressStack}
@@ -79,7 +109,7 @@ function renderLayout() {
     <p class="course-question">想一想：知道了某个变量的虚拟地址和所属映射，能直接算出它占用的物理页框号吗？</p>
     ${c.error ? `<pre>${esc(JSON.stringify(c.error, null, 2))}</pre>` : ''}
     ${c.artifacts ? `<div class="raw-links">${evidenceButtons(c)}</div>` : ''}
-  </div>${diagnosisHTML(findings)}</div>`;
+  </div>${diagnosisHTML(findings)}</div>${lab31Navigation(c)}`;
 }
 
 const courseSteps = [
@@ -957,14 +987,14 @@ function renderGroup3() {
   const countLabel = c.suite === 'sequence' ? '已分配块数' : '动作计数';
   const samples = d ? table(['阶段', countLabel, '映射大小', '已驻留物理内存 (RSS)', '本步次缺页', '累计次缺页'], d.samples.map(s => [s.phase, s.count, kib(c.suite === 'sequence' ? s.related_size_kib : s.size_kib), kib(c.suite === 'sequence' ? s.related_rss_kib : s.rss_kib), s.action_minor, s.total_minor])) : '';
 
-  $('#content').innerHTML = intro + `<div class="experiment"><div class="observation">
+  $('#content').innerHTML = (c.suite.startsWith('link-') ? lab31Return : '') + intro + `<div class="experiment${c.suite.startsWith('link-') ? ' lab31-replay' : ''}"><div class="observation">
     ${selector}
     <p class="muted">检查状态：${c.validation.status === 'passed' ? '全部核对通过' : esc(c.validation.status)}</p>
     ${samples}${detail}
     <p class="detail-copy">上表统计的是目标内存映射的已驻留物理内存（RSS）。要核对指导书第 12 页的整进程统计，可在<a href="/labs/3.3#original-demand">实验 3.3 页面展开原版五次 ps 输出</a>，或<a href="/lesson">记录思考题小结</a>。</p>
     ${c.error ? `<pre>${esc(JSON.stringify(c.error, null, 2))}</pre>` : ''}
     ${c.artifacts ? `<div class="raw-links">${evidenceButtons(c)}</div>` : ''}
-  </div>${diagnosisHTML(findingFor([c.id], ['group3', 'incomplete_evidence']))}</div>`;
+  </div>${diagnosisHTML(findingFor([c.id], ['group3', 'incomplete_evidence']))}</div>${lab31Navigation(c)}`;
 }
 
 function renderGroup4() {

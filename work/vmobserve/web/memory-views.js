@@ -158,7 +158,7 @@ function renderTHP() {
     [allValuesOk
       ? '两组读回总和均与预期写入次数一致，说明底层页粒度变化对上层程序逻辑保持透明。'
       : '至少一组读回结果未采到或与预期有偏差，请展开下方 JSONL 原文核对。',
-    '可以调整下方条件再跑一组对照，或返回拓展实验。']
+    '可以调整下方条件再跑一组对照，或继续第 4 组，观察进程的创建、替换与回收。']
   ];
   const thpCodePanel = renderCodeTracePanel(buildCodeTrace('thp', step, { pattern }));
   const thpBrief = renderOriginalLabBrief('thp', {
@@ -186,7 +186,8 @@ function renderTHP() {
     ${step === titles.length - 1 ? lessonPractice('thp', '再跑一组，比较大页占用', observation, settings, `选好开关与写入方式后点按钮，将在${runTargetLabel()}实跑 1 对大页对照进程（约数秒）；如果一直停在这一步，跑完会自动切到新记录并与本次对照`) : ''}
     ${renderStepTakeaway(thpTakeaways[step]?.[0], thpPrompts[step + 1]
       ? '下一步先猜：' + thpPrompts[step + 1][0] : thpTakeaways[step]?.[1])}
-    ${stepControls(step, titles.length, '<a class="btn-link primary" href="/labs/extensions">返回拓展实验</a>')}</section></section>`;
+    ${step === titles.length - 1 ? '<div class="raw-links"><a class="btn-link" href="/labs/extensions">返回拓展实验目录</a></div>' : ''}
+    ${stepControls(step, titles.length, '<a class="btn-link primary" href="/labs/4.1">继续 4.1 · 进程实验 →</a>')}</section></section>`;
 }
 function cowStep(s, c) {
   const cow = c.data.cow;
