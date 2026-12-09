@@ -64,15 +64,18 @@ class ProcessLifecycleTests(unittest.TestCase):
             app=Workbench('local',roots={},jobs_root=Path(temporary))
             def unavailable(*args,**kwargs): raise OSError('configured environment unavailable')
             app.command=unavailable
-            with patch('vmobserve.server.platform.system',return_value='Linux'):
-                app.start('sequence')
+            with (patch('vmobserve.server.platform.system', return_value='Linux'),
+                  patch('vmobserve.server.run_id', return_value='20261209T000000.123456Z')):
+                first = app.start('sequence')
                 app.worker.join(timeout=5)
                 self.assertEqual(app.job['status'],'failed')
                 self.assertEqual(app.job['cleanup']['status'],'confirmed')
                 app.command=lambda *args,**kwargs:[sys.executable,'-c','print("new task")']
-                app.start('sequence')
+                recovered = app.start('sequence')
                 app.worker.join(timeout=5)
                 self.assertEqual(app.job['status'],'completed')
+                self.assertNotEqual(first['id'], recovered['id'])
+                self.assertEqual(read_json(Path(temporary) / first['id'] / 'job.json')['status'], 'failed')
 
     def test_cancellation_and_timeout_remove_descendants_and_keep_output(self):
         for reason in ('cancel', 'timeout'):
@@ -107,6 +110,7 @@ class ProcessLifecycleTests(unittest.TestCase):
                 state = wait_until(lambda: read_json(folder/'out.process.json') if read_json(folder/'out.process.json').get('cleanup',{}).get('status') == 'confirmed' else None)
                 self.assertEqual(state['reason'], 'owner_exited')
                 self.assertEqual(state['cleanup']['status'], 'confirmed')
+                wait_until(lambda: not alive(state['guard_pid']))
             finally:
                 if owner.poll() is None:
                     owner.kill()

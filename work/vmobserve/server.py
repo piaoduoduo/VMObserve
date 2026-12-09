@@ -1,5 +1,6 @@
 """Loopback-only workbench. Read-only replay and one bounded live job at a time."""
 import argparse
+from datetime import datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
@@ -197,8 +198,16 @@ class Workbench:
                 raise RuntimeError('服务正在退出，不能启动新采集')
             if self.job and self.job["status"] in ACTIVE:
                 raise RuntimeError("An experiment is already running")
-            folder = self.jobs_root / run_id()
-            folder.mkdir(parents=True, exist_ok=False)
+            stamp_format = "%Y%m%dT%H%M%S.%fZ"
+            stamp = datetime.strptime(run_id(), stamp_format)
+            while True:
+                folder = self.jobs_root / stamp.strftime(stamp_format)
+                try:
+                    folder.mkdir(parents=True, exist_ok=False)
+                except FileExistsError:
+                    stamp += timedelta(microseconds=1)
+                else:
+                    break
             self.job = {"id": folder.name, "status": "running", "mode": mode,
                         "started_at": timestamp(), "target": self.executor, "parent": identifier,
                         "pattern": pattern, "cow_fraction": cow_fraction if mode == "cow" else None}
