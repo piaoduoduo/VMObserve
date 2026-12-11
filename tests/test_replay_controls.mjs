@@ -113,6 +113,7 @@ test('3.3 follows the same virtual address and distinguishes absent, swapped, ma
     assert.match(afterQuarter, /is-action-lit/);
     assert.match(afterQuarter, /spot-card is-present is-flipped/);
     assert.match(afterQuarter, /本步刚驻留 0→1/);
+    assert.match(afterQuarter, /这一步第一次写到这页，写入字符 A/);
     assert.match(afterQuarter, /已经驻留物理内存/);
     assert.match(afterQuarter, /写到 ¼（当前）<\/span>\s*<strong[^>]*>Present = 1 · PFN 0x[\da-f]+/);
     assert.match(content.innerHTML, /较上步 \+128 MiB/);
@@ -124,6 +125,8 @@ test('3.3 follows the same virtual address and distinguishes absent, swapped, ma
     allocated.pagemap.entries = originalEntries.filter(entry => entry.page_index === 32768);
     const nextSegment = renderTracker();
     assert.match(nextSegment, /写到 ¼<\/span>\s*<strong[^>]*>Present = 1 · PFN 0x[\da-f]+<\/strong>\s*<span[^>]*>未包含实验写入位置/);
+    assert.match(nextSegment, /这一步第一次写到这页，写入字符 B/);
+    assert.doesNotMatch(nextSegment, /本步刚驻留 0→1/);
     allocated.pagemap.entries = originalEntries;
 
     for (const sample of [allocated, quarter, half, full]) {
@@ -175,6 +178,9 @@ test('3.3 switching tracked page updates tracker in place without wiping replay 
     trackerClick({target: {closest: () => ({dataset: {trackPage: '32768'}})}});
     assert.match(trackerHost.innerHTML, /#32768 B 段首/);
     assert.match(trackerHost.innerHTML, /第 32769 页（编号 #32768）/);
+    assert.match(trackerHost.innerHTML, /写入循环还没走到这页/);
+    assert.match(trackerHost.innerHTML, /本步刚驻留 0→1/);
+    assert.doesNotMatch(trackerHost.innerHTML, /is-action-lit/);
     assert.match(trackerHost.innerHTML, /写到 ¼（当前）<\/span>\s*<strong[^>]*>Present = 1 · PFN 0x[\da-f]+<\/strong>\s*<span[^>]*>未包含实验写入位置/);
     assert.equal(focused, true);
     assert.match(content.innerHTML, /id="replay-notes"/);
@@ -248,6 +254,72 @@ test('COW, THP and 3.2 prompts and takeaways stay grounded in measured evidence 
     assert.match(content.innerHTML, /有 4 个未写的邻页/);
     assert.match(content.innerHTML, /抽样 PFN 符合 2 MiB 对齐关系/);
     assert.match(content.innerHTML, /512 倍/);
+    assert.match(content.innerHTML, /class="thp-granularity-card"/);
+    assert.match(content.innerHTML, /较写入前 \+/);
+    state.selected = 1;
+    renderTHP();
+    const fullWriteCard = content.innerHTML.match(/<div class="thp-granularity-card"[\s\S]*?<\/div>\s*<\/div>\s*<\/div>/)?.[0];
+    assert.ok(fullWriteCard);
+    assert.match(fullWriteCard, /每个基础页都写过/);
+    assert.match(fullWriteCard, /驻留 32 MiB[\s\S]*次缺页 8192 次/);
+    assert.match(fullWriteCard, /驻留 32 MiB，其中匿名大页 32 MiB · 次缺页 16 次/);
+    assert.doesNotMatch(fullWriteCard, /邻页保持未分配/);
+
+    // 验证 3.2 申请与 RSS 并排增量卡片 + 源码联动条
+    Object.assign(state, {id: 'test--seq', report: seq, tab: 'sequence', selected: 0, phase: 3});
+    renderSequence();
+    assert.match(content.innerHTML, /累计申请块大小/);
+    assert.match(content.innerHTML, /相关映射虚拟大小/);
+    assert.match(content.innerHTML, /相关映射 RSS（去重）/);
+    assert.match(content.innerHTML, /class="action-sync-banner is-lit"/);
+
+    // 验证 3.3 虚拟-物理比例图、页标签图例、第 1 步预告、第 6 步释放收尾卡、以及栈增长红线水位图
+    const demandReport = JSON.parse(readFileSync(new URL('../examples/20261126T124107.942264Z/report.json', import.meta.url), 'utf8'));
+    Object.assign(state, {id: 'test--demand-vis', report: demandReport, tab: 'group3', selected: 0, phase: 0});
+    renderGroup3();
+    assert.match(content.innerHTML, /class="tracker-preview-note"/);
+    Object.assign(state, {phase: 2});
+    renderGroup3();
+    assert.match(content.innerHTML, /class="demand-visual-bar"/);
+    assert.match(content.innerHTML, /class="tracker-legend"/);
+    assert.match(content.innerHTML, /推荐先看这几页/);
+    assert.match(content.innerHTML, /其余分段边界页/);
+    assert.match(content.innerHTML, /去 3\.3 课程思考题与 C 编程练习页/);
+    Object.assign(state, {phase: 5});
+    renderGroup3();
+    assert.match(content.innerHTML, /class="tracker-spotlight"/);
+    assert.match(content.innerHTML, /映射已撤销/);
+    const stackCaseIdx = demandReport.cases.findIndex(item => item.suite === 'stack');
+    if (stackCaseIdx >= 0) {
+      Object.assign(state, {selected: stackCaseIdx, phase: 1});
+      renderGroup3();
+      assert.match(content.innerHTML, /class="stack-visual-bar/);
+      assert.match(content.innerHTML, /RLIMIT_STACK 红线/);
+    }
+
+    // 验证 COW 父子共享/分裂流向图与页号大白话
+    Object.assign(state, {id: 'example--20261126T123621.058829Z', report: realCow, tab: 'baseline', selected: 0, phase: 7});
+    renderBaseline();
+    assert.match(content.innerHTML, /class="cow-flow-visual"/);
+    assert.match(content.innerHTML, /第 1 页（#0）/);
+
+    // 边界防假零：缺失 RSS 或缺失对比侧时展示 —，不冒充 0 KiB 或完整对比
+    seqCase.data.samples[3].related_rss_kib = null;
+    Object.assign(state, {id: 'test--seq-null', report: seq, tab: 'sequence', selected: 0, phase: 3});
+    renderSequence();
+    assert.match(content.innerHTML, /相关映射 RSS（去重）<\/dt><dd>—/);
+
+    demandReport.cases[0].data.samples[2].rss_kib = null;
+    Object.assign(state, {id: 'test--demand-null', report: demandReport, tab: 'group3', selected: 0, phase: 2});
+    renderGroup3();
+    assert.doesNotMatch(content.innerHTML, /class="demand-visual-bar"/);
+
+    const missingPeerThp = JSON.parse(readFileSync(new URL('../examples/20261203T120213.644315Z/report.json', import.meta.url), 'utf8'));
+    missingPeerThp.cases[0].data.samples = missingPeerThp.cases[0].data.samples.filter(s => s.phase !== 'after_write');
+    Object.assign(state, {id: 'test--thp-missing', report: missingPeerThp, tab: 'thp', selected: 0, phase: 2});
+    renderTHP();
+    assert.match(content.innerHTML, /缺少完整对比采样/);
+    assert.doesNotMatch(content.innerHTML, /class="thp-granularity-card"/);
 
     const css = readFileSync(new URL('../work/vmobserve/web/style.css', import.meta.url), 'utf8');
     assert.doesNotMatch(css, /body:has\(\.sequence-tutorial,\s*\.focused-lesson\)\s*:is\([^)]*(#toggle-runs|\.rail-footer)/);

@@ -477,9 +477,12 @@ $('#content').addEventListener('click', e => {
     if (direction) {
       const dock = $('.seq-navigation');
       const panel = $('#sequence-result') || $('#content .seq-panel');
-      const top = panel?.getBoundingClientRect().top;
-      if (dock && panel && (top < 0 || top >= dock.getBoundingClientRect().top)) {
-        panel.scrollIntoView({ block: 'start' });
+      if (dock && panel) {
+        const rect = panel.getBoundingClientRect();
+        // 仅当整个实验面板已离开当前视野时才回滚到顶部，让用户盯着中部的页卡/比例图也能原地翻步
+        if (rect.bottom < 120 || rect.top >= dock.getBoundingClientRect().top) {
+          panel.scrollIntoView({ block: 'start' });
+        }
       }
       const target = dock?.querySelector(`[data-replay-direction="${direction}"]:not(:disabled)`)
         || dock?.querySelector('.primary:not(:disabled)') || dock?.querySelector('button:not(:disabled)');
@@ -591,19 +594,24 @@ function formatHighlightedRaw(text, kind, opts = {}) {
         });
         if (ranges.length) {
           ranges.sort((a, b) => a.from - b.from);
-          let cursor = 0;
-          const chunks = [];
-          ranges.forEach(rg => {
-            if (rg.from > cursor) chunks.push(`<span>${formatBlock(lines.slice(cursor, rg.from), cursor + 1)}\n</span>`);
-            const blockHtml = formatBlock(lines.slice(rg.from, rg.to + 1), rg.from + 1);
-            chunks.push(rg.primary ? `<mark id="raw-focus" class="raw-focus">${blockHtml}</mark>` : `<mark class="raw-focus-secondary">${blockHtml}</mark>`);
-            cursor = rg.to + 1;
-            if (cursor < lines.length) chunks.push('\n');
-          });
-          if (cursor < lines.length) chunks.push(`<span>${formatBlock(lines.slice(cursor), cursor + 1)}</span>`);
           const primary = ranges.find(r => r.primary) || ranges[0];
-          notice = `<div class="raw-locate-banner">已自动定位到<strong>「${esc(opts.stepLabel || '当前步骤')}」</strong>快照中的目标映射 <code>${esc(primary.header)}</code>（第 ${primary.from + 1}–${primary.to + 1} 行），可直观看清整段 Size 与 Rss。</div>`;
-          return `${notice}<pre class="raw-pre raw-code-${esc(kind)}">${chunks.join('')}</pre>`;
+          const firstRow = Math.max(0, ranges[0].from - 2);
+          const lastRow = Math.min(lines.length - 1, ranges[ranges.length - 1].to + 2);
+          const excerptChunks = [];
+          let cursor = firstRow;
+          ranges.forEach(rg => {
+            if (rg.from > cursor) excerptChunks.push(`<span>${formatBlock(lines.slice(cursor, rg.from), cursor + 1)}\n</span>`);
+            const blockHtml = formatBlock(lines.slice(rg.from, rg.to + 1), rg.from + 1);
+            excerptChunks.push(rg.primary ? `<mark id="raw-focus" class="raw-focus">${blockHtml}</mark>` : `<mark class="raw-focus-secondary">${blockHtml}</mark>`);
+            cursor = rg.to + 1;
+            if (cursor <= lastRow) excerptChunks.push('\n');
+          });
+          if (cursor <= lastRow) excerptChunks.push(`<span>${formatBlock(lines.slice(cursor, lastRow + 1), cursor + 1)}</span>`);
+          const fullFold = lines.length > (lastRow - firstRow + 1)
+            ? `<details class="raw-full-fold"><summary>展开完整原始快照（共 ${lines.length} 行，看其余进程映射）</summary><pre class="raw-pre raw-code-${esc(kind)}">${formatBlock(lines, 1)}</pre></details>`
+            : '';
+          notice = `<div class="raw-locate-banner">已为你在<strong>「${esc(opts.stepLabel || '当前步骤')}」</strong>挑出目标映射 <code>${esc(primary.header)}</code>（第 ${primary.from + 1}–${primary.to + 1} 行），只留核心区间防眼花。</div>`;
+          return `${notice}<pre class="raw-pre raw-code-${esc(kind)}">${excerptChunks.join('')}</pre>${fullFold}`;
         }
       }
       start = bIdx + 1;
@@ -613,11 +621,19 @@ function formatHighlightedRaw(text, kind, opts = {}) {
 
   if (start && end && start >= 1 && start <= lines.length) {
     const safeEnd = Math.min(lines.length, Math.max(start, end));
-    const before = formatBlock(lines.slice(0, start - 1), 1);
+    const ctxStart = Math.max(1, start - 4);
+    const ctxEnd = Math.min(lines.length, safeEnd + 4);
+    const before = formatBlock(lines.slice(ctxStart - 1, start - 1), ctxStart);
     const focus = formatBlock(lines.slice(start - 1, safeEnd), start);
-    const after = formatBlock(lines.slice(safeEnd), safeEnd + 1);
-    notice = `<div class="raw-locate-banner">已自动定位到<strong>「${esc(opts.stepLabel || '当前步骤')}」</strong>的第 ${start}–${safeEnd} 行（高亮部分），前后保留了完整的上下文记录。</div>`;
-    return `${notice}<pre class="raw-pre raw-code-${esc(kind)}">${before ? `<span>${before}\n</span>` : ''}<mark id="raw-focus" class="raw-focus">${focus}</mark>${after ? `<span>\n${after}</span>` : ''}</pre>`;
+    const after = formatBlock(lines.slice(safeEnd, ctxEnd), safeEnd + 1);
+    const hasMore = ctxStart > 1 || ctxEnd < lines.length;
+    const fullBefore = formatBlock(lines.slice(0, start - 1), 1);
+    const fullAfter = formatBlock(lines.slice(safeEnd), safeEnd + 1);
+    const fullFold = hasMore
+      ? `<details class="raw-full-fold"><summary>展开完整原始记录（共 ${lines.length} 行，含其余步骤上下文）</summary><pre class="raw-pre raw-code-${esc(kind)}">${fullBefore ? `<span>${fullBefore}\n</span>` : ''}<mark class="raw-focus">${focus}</mark>${fullAfter ? `<span>\n${fullAfter}</span>` : ''}</pre></details>`
+      : '';
+    notice = `<div class="raw-locate-banner">已为你在<strong>「${esc(opts.stepLabel || '当前步骤')}」</strong>聚焦第 ${start}–${safeEnd} 行（高亮部分${hasMore ? '，含前后各 4 行上下文' : ''}）。</div>`;
+    return `${notice}<pre class="raw-pre raw-code-${esc(kind)}">${before ? `<span>${before}\n</span>` : ''}<mark id="raw-focus" class="raw-focus">${focus}</mark>${after ? `<span>\n${after}</span>` : ''}</pre>${fullFold}`;
   }
 
   return `<pre class="raw-pre raw-code-${esc(kind)}">${formatBlock(lines, 1)}</pre>`;

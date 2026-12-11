@@ -699,6 +699,7 @@ export function renderDemandPagemapPanel(sample, options = {}) {
       ${accessBadge(info.status, info.pfn_access)}
     </div>
     <p class="pagemap-verdict">${esc(info.verdict)}</p>
+    <p class="detail-copy"><code>#0</code> 表示第 1 页。<code>P = 0</code> 表示采样时未驻留，<code>P = 1</code> 表示采样时已驻留。</p>
     ${info.status === 'available' ? `<div class="pagemap-counters">
       <span>抽样哨兵页 <strong>${info.sampled_count}</strong> 页</span>
       <span>Present = 1：<strong>${info.present_count}</strong> 页</span>
@@ -779,7 +780,7 @@ export function renderCowPagemapPanel(sample, peerSample = null, cowInfo = null,
       const writeTag = row.expected_written === true ? '<span class="pte-write-tag is-written">子进程改写</span>'
         : row.expected_written === false ? '<span class="pte-write-tag">未改写</span>' : '';
       return `<li class="cow-pfn-card ${meta.cls}">
-        <div class="pte-cell-head"><span class="pte-idx">第 ${row.page_index} 页</span>${writeTag}</div>
+        <div class="pte-cell-head"><span class="pte-idx">第 ${row.page_index + 1} 页（#${row.page_index}）</span>${writeTag}</div>
         <div class="cow-pfn-pair">
           <div class="cow-pfn-side"><span>父进程 PFN</span><code title="${esc(formatHex(row.parent?.pfn))}">${esc(pPfn)}</code></div>
           <div class="cow-pfn-link" aria-label="${esc(symbol)}">${esc(symbol)}</div>
@@ -820,7 +821,7 @@ export function renderCowPagemapPanel(sample, peerSample = null, cowInfo = null,
     </div>
     <p class="pagemap-verdict">${esc(result.verdict)}</p>
     <div class="pagemap-counters">${pairCounters}</div>
-    ${result.rows.length ? '<p class="detail-copy">每张卡左边是父进程，右边是子进程。对比同一虚拟地址的物理页帧号；结论以图中的抽样页为限。</p>' : ''}
+    ${result.rows.length ? '<p class="detail-copy">每张卡左边是父进程，右边是子进程（页号索引 <code>#0</code> 为第 1 页）。对比同一虚拟地址指向的物理页帧号（PFN）；结论以图中抽样页为限。</p>' : ''}
     ${matrix}
     ${detailRows.length ? `<details class="secondary-fold pte-raw-fold"><summary>展开父子 PFN 逐页比对表（${detailRows.length} 页）</summary>
       ${table(['抽样页', '虚拟地址', '本步预期', '父进程 PFN', '子进程 PFN', '物理页关系'], detailRows)}
@@ -906,6 +907,7 @@ export function renderThpPagemapPanel(samples, labels = ['关闭大页', '请求
       ${accessBadge(compared.status, pfnStatus)}
     </div>
     <p class="pagemap-verdict">${esc(compared.verdict)}</p>
+    <p class="detail-copy"><code>#0</code> 表示第 1 页。<code>P = 0</code> 表示采样时未驻留，<code>P = 1</code> 表示采样时已驻留。后面的 <code>0x…</code> 是物理页帧号（PFN）。</p>
     ${rowsHtml ? `<ol class="thp-pte-list" aria-label="两组抽样哨兵页对照">${rowsHtml}</ol>` : ''}
     ${contiguityHtml}
     ${detailRows.length ? `<details class="secondary-fold pte-raw-fold"><summary>展开两组哨兵页明细（${detailRows.length} 页）</summary>

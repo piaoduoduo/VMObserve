@@ -1,7 +1,8 @@
-import { $, state, esc, kib, table, stepNavigation, stepControls, runTargetLabel, canCollect } from './ui.js';
-import { buildCodeTrace, renderCodeTracePanel, renderStepPrompt, renderStepTakeaway, renderOriginalLabBrief } from './code-trace.js';
+import { $, state, esc, kib, table, stepNavigation, stepControls, sampleReadings, runTargetLabel, canCollect } from './ui.js';
+import { buildCodeTrace, renderCodeTracePanel, renderActionSyncBanner, renderStepPrompt, renderStepTakeaway, renderOriginalLabBrief } from './code-trace.js';
 
 const BLOCK_SIZES = ['1 KiB', '256 KiB', '1 MiB'];
+const BLOCK_SIZE_KIB = [1, 256, 1024];
 const PHASES = ['申请前', '申请 1 KiB', '申请 256 KiB', '申请 1 MiB', '全部释放'];
 const C_CODE = [
   'void *p1, *p2, *p3;',
@@ -149,7 +150,7 @@ function mappingDiagram(data, phase, join) {
   return `<figure class="address-diagram"><figcaption><strong>指针在地址空间的什么位置？</strong><span>低地址 → 高地址</span></figcaption>
     <div class="addr-grid" style="--slots:${slots.length}">${frames}${gaps.join('')}</div>
     ${join ? `<p class="addr-boundary"><i class="seam-swatch" aria-hidden="true"></i>橙线标出两次 mmap 的共同边界 <code>${ptr(join.seam)}</code>（即使选中右侧块，橙线仍保持可见）。</p>` : ''}
-    <p>每个外框对应 maps 里的一行（一段虚拟映射）：框顶是虚拟地址大小，框底 RSS 是真正在内存条里占用的物理大小；按地址从左到右排列，宽度不按比例。</p></figure>`;
+    <p>外框 = maps 映射行（顶部虚拟大小，底部真实占用 RSS），按地址由左向右排列（宽度不按比例）。</p></figure>`;
 }
 
 function joinEvidence(data) {
@@ -368,7 +369,102 @@ function sequenceStepTakeaway(data, phase, join, sample, related) {
   return renderStepTakeaway(summary, '点下方按钮进入 3.3 按需调页，观察申请 512 MiB 后物理页何时真正分配。');
 }
 
-function renderObservation(c, phase, exerciseHtml = '', codePanel = '') {
+function sequenceStepReadings(data, phase, sample, related, join) {
+  if (!sample) return [];
+  const prev = phase > 0 ? data.samples?.[phase - 1] : null;
+  const prevRelated = prev ? groupBlocksIntoRegions(prev) : [];
+  const requestedKib = (sample.blocks || []).reduce((sum, b, idx) => sum + (b.alive ? (BLOCK_SIZE_KIB[idx] || 0) : 0), 0);
+  const prevReqKib = prev ? (prev.blocks || []).reduce((sum, b, idx) => sum + (b.alive ? (BLOCK_SIZE_KIB[idx] || 0) : 0), 0) : 0;
+  const reqDiff = phase > 0 ? requestedKib - prevReqKib : 0;
+
+  const hasVirtual = !related.length || related.every(r => Number.isFinite(r.size_kib));
+  const virtualKib = hasVirtual ? related.reduce((sum, r) => sum + (r.size_kib || 0), 0) : null;
+  const prevHasVirtual = prev && (!prevRelated.length || prevRelated.every(r => Number.isFinite(r.size_kib)));
+  const prevVirtualKib = prevHasVirtual ? prevRelated.reduce((sum, r) => sum + (r.size_kib || 0), 0) : null;
+  const virtualDiff = virtualKib !== null && prevVirtualKib !== null ? virtualKib - prevVirtualKib : null;
+
+  const rssKib = Number.isFinite(sample.related_rss_kib) ? sample.related_rss_kib : null;
+  const prevRssKib = Number.isFinite(prev?.related_rss_kib) ? prev.related_rss_kib : null;
+  const rssDiff = rssKib !== null && prevRssKib !== null ? rssKib - prevRssKib : null;
+
+  const vmaCount = Number.isFinite(sample.related_vma_count) ? sample.related_vma_count : related.length;
+  const prevVmaCount = prev ? (Number.isFinite(prev.related_vma_count) ? prev.related_vma_count : prevRelated.length) : null;
+  const vmaDiff = prevVmaCount !== null ? vmaCount - prevVmaCount : null;
+
+  let virtualDelta = phase === 0 ? '尚未调用 malloc' : (virtualKib === null ? '本步映射大小未记录' : '与上步相同');
+  if (virtualDiff !== null) {
+    if (phase === 4) {
+      virtualDelta = virtualDiff < 0 ? `较上步 −${kib(Math.abs(virtualDiff))} ↓（munmap 归还大块）` : '与释放前相同';
+    } else if (virtualDiff > 0) {
+      virtualDelta = join ? `较上步 +${kib(virtualDiff)} ↑（与上一段合并）` : `较上步 +${kib(virtualDiff)} ↑`;
+    } else if (virtualDiff < 0) {
+      virtualDelta = `较上步 −${kib(Math.abs(virtualDiff))} ↓`;
+    }
+  }
+
+  let rssDelta = phase === 0 ? '基线对照起点' : (rssKib === null ? '本步 RSS 未采到' : '与上步相同');
+  if (rssDiff !== null && rssDiff !== 0) {
+    rssDelta = `较上步 ${rssDiff > 0 ? '+' : '−'}${kib(Math.abs(rssDiff))} ${rssDiff > 0 ? '↑' : '↓'}`;
+  }
+
+  let vmaDelta = phase === 0 ? '未建目标映射' : '段数未增';
+  if (join) {
+    vmaDelta = `虽新调 mmap，因相邻合并段数未增（共 ${vmaCount} 段）`;
+  } else if (vmaDiff > 0) {
+    vmaDelta = `较上步 +${vmaDiff} 段 ↑（新增映射）`;
+  } else if (vmaDiff < 0) {
+    vmaDelta = `较上步 −${Math.abs(vmaDiff)} 段 ↓（匿名大块已撤）`;
+  } else if (phase > 0 && data.actions?.[phase - 1]?.allocation_source === 'no_memory_syscall') {
+    vmaDelta = '未扩堆（复用已有堆映射）';
+  }
+
+  return [
+    [
+      '累计申请块大小',
+      phase === 0 ? '0 KiB' : kib(requestedKib),
+      {
+        primary: true,
+        explain: '程序向 malloc 要了多少',
+        delta: phase === 0 ? '还没开始申请' : (reqDiff > 0 ? `较上步 +${kib(reqDiff)} ↑` : reqDiff < 0 ? `较上步 −${kib(Math.abs(reqDiff))} ↓（已全部 free）` : '与上步相同'),
+        tone: reqDiff > 0 ? 'up' : reqDiff < 0 ? 'down' : 'flat',
+        changed: reqDiff !== 0
+      }
+    ],
+    [
+      '相关映射虚拟大小',
+      virtualKib === null ? '—' : kib(virtualKib),
+      {
+        primary: true,
+        explain: 'Linux 登记了多大虚拟区间',
+        delta: virtualDelta,
+        tone: virtualDiff > 0 ? 'up' : virtualDiff < 0 ? 'down' : 'flat',
+        changed: Boolean(virtualDiff)
+      }
+    ],
+    [
+      '相关映射 RSS（去重）',
+      rssKib === null ? '—' : kib(rssKib),
+      {
+        primary: true,
+        explain: '实际用了多少物理内存',
+        delta: rssDelta,
+        tone: rssDiff > 0 ? 'up' : rssDiff < 0 ? 'down' : 'flat',
+        changed: Boolean(rssDiff)
+      }
+    ],
+    [
+      '涉及映射段数',
+      `${vmaCount} 段`,
+      {
+        delta: vmaDelta,
+        tone: vmaDiff > 0 ? 'up' : vmaDiff < 0 ? 'down' : 'flat',
+        changed: Boolean(vmaDiff) || Boolean(join)
+      }
+    ]
+  ];
+}
+
+function renderObservation(c, phase, exerciseHtml = '', codePanel = '', syncBanner = '') {
   const data = c.data, sample = data.samples[phase];
   const action = phase ? data.actions[phase - 1] : null;
   const join = phase === 3 ? joinEvidence(data) : null;
@@ -394,7 +490,9 @@ function renderObservation(c, phase, exerciseHtml = '', codePanel = '') {
   return `<section class="seq-panel" id="sequence-result" aria-labelledby="sequence-heading">
     <div class="demand-heading"><div class="phase-heading"><h2 id="sequence-heading">${PHASES[phase]}</h2><code>${esc(C_CODE[phase])}</code></div></div>
     ${renderStepPrompt(...(STEP_PROMPTS[phase] || []))}
+    ${syncBanner}
     ${codePanel}
+    ${sampleReadings(sequenceStepReadings(data, phase, sample, related, join))}
     <p class="phase-note">${esc(guideText(data, phase))}</p>
     ${pointerReadout(sample)}${mappingDiagram(data, phase, join)}${mappingLines(sample)}
     <p class="map-total">程序手中还有 <strong>${sample.count} 块</strong>。${phase === 0 ? '从下一步起，用返回指针找它所在的外框。' : `${phase === 4 ? '按旧地址范围查到' : '这些块共涉及'} <strong>${sample.related_vma_count} 段映射</strong>${phase === 4 ? `（合计 RSS ${kib(sample.related_rss_kib)}）` : ''}。`}</p>${formulaBar}
@@ -539,11 +637,22 @@ export function renderSequence() {
   const sample = state.phase < 5 ? data?.samples?.[state.phase] : null;
   const regions = c.validation?.status === 'passed' ? exerciseRegions(sample) : [];
   const exerciseHtml = regions.length ? renderRssExercise(sample, regions) : '';
-  const codePanel = renderCodeTracePanel(buildCodeTrace('sequence', state.phase, { allocations: data?.allocations }));
+  const trace = buildCodeTrace('sequence', state.phase, { allocations: data?.allocations });
+  const codePanel = renderCodeTracePanel(trace);
+  const seqJoin = state.phase === 3 && data ? joinEvidence(data) : null;
+  const seqSyncWatch = [
+    '记录初始堆顶位置作为对比基线',
+    '堆区 [heap] 或首块物理 RSS 是否涨了',
+    '新增一块独立匿名 mmap 虚拟区间',
+    seqJoin ? '两次 mmap 首尾合并进同一段，但 RSS 只算一次' : '对比三块各自涉及的映射与 RSS 算式',
+    '大块已被 munmap 撤掉，小块还留在堆里',
+    'ASLR 下每次地址不同，但映射归属与去重规则不变'
+  ][state.phase] || '';
+  const syncBanner = renderActionSyncBanner(trace, seqSyncWatch, state.phase > 0 && state.phase < 5);
   if (state.phase === 5) {
     step = renderComparison(c, data ? comparisonReadings(data) : unavailableReading(c, cases), codePanel);
   } else if (data) {
-    step = renderObservation(c, state.phase, exerciseHtml, codePanel);
+    step = renderObservation(c, state.phase, exerciseHtml, codePanel, syncBanner);
   } else {
     step = `<section class="seq-panel" id="sequence-result" aria-labelledby="sequence-heading">
       <div class="phase-heading"><h2 id="sequence-heading">${PHASES[state.phase]}</h2><code>${esc(C_CODE[state.phase])}</code></div>

@@ -8,7 +8,7 @@ function demandPreview(record) {
   };
   const allocated = pageAt('allocated'), written = pageAt('write_quarter');
   if (!allocated?.vaddr || written?.vaddr !== allocated.vaddr) return null;
-  return `<p>页号 1 的驻留位 <strong>Present ${Number(allocated.present)} → ${Number(written.present)}</strong></p>
+  return `<p>第 2 页（编号 #1）的驻留位 <strong>Present ${Number(allocated.present)} → ${Number(written.present)}</strong></p>
     <p>刚申请 512 MiB，再写前四分之一。两次读的是同一虚拟地址 <code>${esc(formatHex(allocated.vaddr))}</code>。</p>`;
 }
 
@@ -26,7 +26,7 @@ function cowPreview(record, report) {
     [row.page_index, formatHex(row.parent?.pfn), formatHex(row.child?.pfn), relations[row.relation] || '未配对']);
   return `<p>刚 fork 时，抽查的 ${before.rows.length} 页有 ${before.shared_count} 页共享。
     子进程每 4 页写 1 页后，<strong>${after.split_count} 页分开，${after.shared_count} 页仍共享</strong>。</p>
-    ${table(['页号', '父 PFN', '子 PFN', '改写后'], rows)}`;
+    ${table(['页号（#0 起）', '父 PFN（物理页帧）', '子 PFN（物理页帧）', '改写后'], rows)}`;
 }
 
 const examples = [
@@ -38,7 +38,7 @@ const examples = [
 
 export function showFeaturedPagemap(section) {
   section.innerHTML = `<h2>openEuler 实测 · 看一页内存怎么变</h2>
-    <p class="muted">回放两次真实采集。Present 表示页当前是否驻留，PFN 是物理页帧号。</p>
+    <p class="muted">回放两次真实采集。Present 表示采样时这页是否驻留（0 未驻留，1 已驻留），PFN 是物理页帧号，页号从 #0 起算。</p>
     <div class="featured-pagemap-grid">${examples.map(item => {
       const hash = new URLSearchParams({run: 'example--' + item.run, topic: item.topic, step: item.step});
       return `<section><h3>${item.title}</h3><div data-reading>正在读取页表…</div>

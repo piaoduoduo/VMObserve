@@ -3,7 +3,7 @@ import { newestReplay, viewCases, demandEnvironmentReplays, demandProcessCandida
 import { demandPracticeEvidence, practiceAttemptSchema } from './practice-data.js';
 import { demandPairTimeline, demandMetricData, demandRepeatReadings, demandRepeatMetric, demandMeasurement, demandExerciseReadings, gradeDemandExercise } from './comparison-data.js';
 import { formatHex, normalizePagemap, parseHexBigInt, renderDemandPagemapPanel } from './pagemap-view.js';
-import { buildCodeTrace, renderCodeTracePanel, renderStepPrompt, renderStepTakeaway, renderOriginalLabBrief } from './code-trace.js';
+import { buildCodeTrace, renderCodeTracePanel, renderActionSyncBanner, renderStepPrompt, renderStepTakeaway, renderOriginalLabBrief } from './code-trace.js';
 
 const lab31Return = '<a class="nav-link replay-return" href="/labs/3.1">← 返回 3.1 实验任务</a>';
 
@@ -550,7 +550,7 @@ function demandPolicyPanel(c, sample, rounds, practice) {
     ${demandEvidencePractice(practice)}
     </details>
     <details class="secondary-fold demand-result"><summary>${pair.length ? '查看本步两组采样' : '查看当前案例采样'}</summary>
-    ${table(['组别', 'madvise', ...(process ? ['进程禁用读回'] : []), 'VmFlags', '累计写入位置', '映射 RSS', 'AnonHugePages', '本步次缺页', '检查状态'], available.map((item, i) => {
+    ${table(['组别', 'madvise', ...(process ? ['进程禁用读回'] : []), 'VmFlags（大页标记）', '累计写入位置', '映射 RSS', 'AnonHugePages（大页占用）', '本步次缺页', '检查状态'], available.map((item, i) => {
       const row = readings[i];
       const policy = item?.data?.policy;
       return [policyName(item), !policy ? '未采集' : policy.result === 0 ? '成功' : '失败 · errno ' + policy.errno,
@@ -623,6 +623,70 @@ function demandStepReadings(sample, previous, controlled = false) {
   return rows;
 }
 
+function renderDemandVisualBar(sample) {
+  if (!sample || sample.phase === 'before_alloc') return '';
+  if (!sample.mapping_present || !Number.isFinite(sample.size_kib) || sample.size_kib <= 0) {
+    if (sample.phase === 'freed') {
+      return `<div class="demand-visual-bar is-freed" role="note" aria-label="虚拟空间与物理占用对照">
+        <div class="dvb-head"><strong>虚拟空间 vs 物理内存图解</strong><span>目标映射已释放归零</span></div>
+        <div class="dvb-track is-empty"><span class="dvb-empty-note">free 已通过 munmap 撤销该段映射</span></div>
+      </div>`;
+    }
+    return '';
+  }
+  if (!Number.isFinite(sample.rss_kib)) return '';
+  const rss = Math.max(0, sample.rss_kib);
+  const huge = Number.isFinite(sample.huge_kib) ? Math.max(0, sample.huge_kib) : 0;
+  const pctRaw = (rss / sample.size_kib) * 100;
+  const pctClamped = Math.max(0, Math.min(100, pctRaw));
+  const pctLabel = pctRaw === 0 ? '0%' : pctRaw < 0.1 ? '< 0.1%' : pctRaw.toFixed(1).replace(/\.0$/, '') + '%';
+  const fillWidth = rss > 0 ? Math.max(1.5, pctClamped) : 0;
+  const hugePct = rss > 0 && huge > 0 ? Math.min(fillWidth, Math.max(0, (huge / sample.size_kib) * 100)) : 0;
+  const cells = Array.from({ length: 16 }, (_, idx) => {
+    const threshold = (idx + 0.5) / 16 * 100;
+    const cls = pctClamped >= threshold ? (huge > 0 ? 'is-huge-cell' : 'is-rss-cell') : '';
+    return `<span class="dvb-cell ${cls}"></span>`;
+  }).join('');
+  return `<div class="demand-visual-bar" role="note" aria-label="虚拟空间与实际物理驻留图解">
+    <div class="dvb-head">
+      <strong>虚拟空间（先划地盘）vs 物理内存（实际住人）</strong>
+      <span>已驻留 <b>${esc(kib(rss))}</b> / 虚拟区间 ${esc(kib(sample.size_kib))}（${esc(pctLabel)}${huge > 0 ? ` · 含透明大页 ${esc(kib(huge))}` : ''}）</span>
+    </div>
+    <div class="dvb-track" aria-hidden="true">
+      <div class="dvb-fill" style="width:${fillWidth}%"></div>
+      ${hugePct > 0 ? `<div class="dvb-fill-huge" style="width:${hugePct}%"></div>` : ''}
+      <div class="dvb-grid">${cells}</div>
+    </div>
+    <div class="dvb-legend">
+      <span><i class="swatch-virtual"></i>未分配物理页的虚拟空格（暂不占内存条）</span>
+      <span><i class="swatch-rss"></i>已驻留物理内存${huge > 0 ? '（含 2 MiB 透明大页）' : ''}</span>
+    </div>
+  </div>`;
+}
+
+function renderStackVisualBar(sample, limitKib, outcome, isLast) {
+  if (!sample || !Number.isFinite(limitKib) || limitKib <= 0 || !Number.isFinite(sample.size_kib)) return '';
+  const sizeKib = Math.max(0, sample.size_kib);
+  const hasRss = Number.isFinite(sample.rss_kib);
+  const rssKib = hasRss ? Math.max(0, sample.rss_kib) : null;
+  const hitLimit = Boolean(isLast && outcome?.signal === 11);
+  const ratio = Math.min(100, Math.max(2, (sizeKib / limitKib) * 100));
+  const rssRatio = hasRss ? Math.min(ratio, Math.max(1, (rssKib / limitKib) * 100)) : 0;
+  return `<div class="stack-visual-bar${hitLimit ? ' is-overflow' : ''}" role="note" aria-label="栈生长水位与上限红线">
+    <div class="dvb-head">
+      <strong>栈空间水位 vs RLIMIT_STACK 红线（${esc(kib(limitKib))}）</strong>
+      <span>${hitLimit
+        ? `最后一次采样 ${esc(kib(sizeKib))} → 继续递归撞穿红线（SIGSEGV 终止）`
+        : `当前栈映射 ${esc(kib(sizeKib))}（物理 RSS ${esc(kib(rssKib))}）`}</span>
+    </div>
+    <div class="stack-track" aria-hidden="true">
+      <div class="stack-mapped" style="width:${ratio}%"></div>
+      ${hasRss ? `<div class="stack-rss" style="width:${rssRatio}%"></div>` : ''}
+      <span class="stack-redline" title="栈上限红线 ${esc(kib(limitKib))}">红线 ${esc(kib(limitKib))}</span>
+    </div>
+  </div>`;
+}
+
 const trackedDemandPages = new Map();
 
 function renderDemandPageTrackerBody(samples, activePhase, trackKey) {
@@ -664,41 +728,39 @@ function renderDemandPageTrackerBody(samples, activePhase, trackKey) {
   const prevSample = activeIdx > 0 ? phaseSamples[activeIdx - 1] : null;
   const prevEntry = prevSample ? matchPage(prevSample.entries, selected) : null;
   const allocEntry = phaseSamples[0] ? matchPage(phaseSamples[0].entries, selected) : null;
+  const freedSample = samples.find(sample => sample.phase === 'freed');
 
-  // 生成“同一页留在原位翻转”的生动演示卡（绝不提前剧透未来步骤，让老师与零基础同学一眼看清：这页本来没驻留 → 写入后变驻留了）
   let spotlightHtml = '';
   if (currentEntry) {
-    const justFlipped = Boolean(!prevEntry?.present && currentEntry.present && activeIdx > 0);
-    const isNowPresent = Boolean(currentEntry.present);
+    const isNowPresent = currentEntry.present;
+    const justFlipped = prevEntry?.present === false && isNowPresent;
+    const firstWrite = prevEntry?.expected_written === false && currentEntry.expected_written === true;
     const allocStateText = allocEntry
       ? (allocEntry.present ? '刚申请时已提前驻留' : '刚申请时：还没驻留 (P=0)')
       : '刚申请时未采到';
-    let actionBadge = '只领了虚拟地址，还没往这页写';
-    let actionLit = false;
-    if (activePhase.startsWith('write_')) {
-      if (justFlipped) {
-        actionBadge = `⚡ 本步写到这一页（p[i * page] = '${activePhase === 'write_quarter' ? 'A' : activePhase === 'write_half' ? 'B' : 'C'}'）`;
-        actionLit = true;
-      } else if (isNowPresent && currentEntry.expected_written === false) {
-        actionBadge = '程序还没写到这页（随邻近分配/大页一起驻留）';
-      } else if (isNowPresent) {
-        actionBadge = '之前已经写过这一页（无需再次缺页）';
-      } else {
-        actionBadge = '本步只写了前面区段，还没写到这一页';
-      }
+    let actionBadge = '本轮没有记录这页的写入范围。';
+    if (activePhase === 'allocated') {
+      actionBadge = '申请完成，实验的写入循环还没开始。';
+    } else if (firstWrite) {
+      const letter = {write_quarter: 'A', write_half: 'B', write_all: 'C'}[activePhase];
+      actionBadge = `这一步第一次写到这页，写入字符 ${letter}。`;
+    } else if (currentEntry.expected_written === false) {
+      actionBadge = '写入循环还没走到这页。';
+    } else if (currentEntry.expected_written === true) {
+      actionBadge = prevEntry?.expected_written === true
+        ? '前面的步骤已经写过这页，这一步继续往后写。'
+        : '到这一步，写入范围已经包含这页。';
     }
     const cardStateCls = isNowPresent ? (justFlipped ? 'is-present is-flipped' : 'is-present') : 'is-absent';
-    const statusHeadline = isNowPresent ? '已经驻留物理内存' : '还没驻留物理内存';
+    const statusHeadline = isNowPresent ? '已经驻留物理内存' : currentEntry.swapped ? '这页已经换出' : '还没驻留物理内存';
     const statusSub = justFlipped
-      ? 'Present 从 0 → 1 · 刚刚分到了物理页！'
+      ? '上一步 Present 为 0，这一步变成了 1。'
       : isNowPresent
         ? (currentEntry.pfn ? `Present = 1 · 对应物理页帧 ${formatHex(currentEntry.pfn)}` : 'Present = 1 · 物理页已映射')
-        : 'Present = 0 · 暂未占用内存条';
-    const coachHint = selected.page_index === 1 && !allocEntry?.present
-      ? '先看这页示范：刚申请 512 MiB 时第 2 页还没驻留；切到「写到 ¼」，程序刚写过它，卡片立刻变成已经驻留——你一直盯的是同一页！'
-      : (selected.page_index === 0 && allocEntry?.present
-        ? '这是第 1 页（编号 #0）：分配器建块时写过头部元数据，所以刚申请就已经提前驻留；想看“写后才驻留”，点下方第 2 页 (#1) 对照！'
-        : `你正在对照同一张虚拟页（${humanPageName(selected)}）：观察它在「刚申请」与各次「写入」后是否发生 0 → 1 驻留翻转。`);
+        : currentEntry.swapped ? 'Present = 0 · Swapped = 1' : 'Present = 0 · 采样时未驻留';
+    const coachHint = activePhase === 'allocated'
+      ? '记住上面的虚拟地址。点“写到 ¼”，看看同一页发生了什么。'
+      : '沿下面的时间线看，这页什么时候开始驻留？程序又是在哪一步第一次写到它？';
 
     spotlightHtml = `<div class="tracker-spotlight" aria-live="polite">
       <div class="spot-title-row">
@@ -710,7 +772,7 @@ function renderDemandPageTrackerBody(samples, activePhase, trackKey) {
           <small>起点参考</small>
           <span>${esc(allocStateText)}</span>
         </div>
-        <div class="spot-action${actionLit ? ' is-action-lit' : ''}">
+        <div class="spot-action${firstWrite ? ' is-action-lit' : ''}">
           <small>当前程序动作</small>
           <strong>${esc(actionBadge)}</strong>
         </div>
@@ -722,6 +784,32 @@ function renderDemandPageTrackerBody(samples, activePhase, trackKey) {
       </div>
       <p class="spot-coach">${esc(coachHint)}</p>
     </div>`;
+  } else if (activePhase === 'freed') {
+    const allocStateText = allocEntry
+      ? (allocEntry.present ? '刚申请时已提前驻留' : '刚申请时：还没驻留 (P=0)')
+      : '刚申请时未采到';
+    const stillMapped = freedSample?.mapping_present === true;
+    spotlightHtml = `<div class="tracker-spotlight" aria-live="polite">
+      <div class="spot-title-row">
+        <span class="spot-page-tag">${esc(humanPageName(selected))}${selected.label && selected.label !== `第 ${selected.page_index + 1} 页` ? ` · ${esc(selected.label)}` : ''}</span>
+        <code class="spot-vaddr">原虚拟地址 ${esc(formatHex(selected.vaddr))}</code>
+      </div>
+      <div class="spot-flow">
+        <div class="spot-origin">
+          <small>起点参考</small>
+          <span>${esc(allocStateText)}</span>
+        </div>
+        <div class="spot-action is-action-lit">
+          <small>当前程序动作</small>
+          <strong>free(p) 释放整块 512 MiB</strong>
+        </div>
+        <div class="spot-card ${stillMapped ? 'is-present' : 'is-absent'}">
+          <strong>${stillMapped ? '映射仍保留' : '🧹 映射已撤销'}</strong>
+          <span>${stillMapped ? '当前快照显示该地址所在映射仍在' : '虚拟区间已通过 munmap 回收，原页不再可访问'}</span>
+        </div>
+      </div>
+      <p class="spot-coach">至此你已看完整张页从「申请未驻留 → 写入后驻留 → 释放撤销」的全程生命周期。</p>
+    </div>`;
   }
 
   const timelineHtml = phaseSamples.map(({ phase, label, entries }, index) => {
@@ -730,33 +818,60 @@ function renderDemandPageTrackerBody(samples, activePhase, trackKey) {
     const isNow = phase === activePhase;
     let stateText = revealed ? '该地址无采样' : '进入这一步后查看';
     let stateClass = '';
+    let plainBadge = revealed ? '未采样' : '待揭晓';
     if (entry?.present) {
       stateText = entry.pfn ? `Present = 1 · PFN ${formatHex(entry.pfn)}` : 'Present = 1 · PFN 不可见';
       stateClass = ' is-present';
+      plainBadge = '已住进物理页';
     } else if (entry) {
       stateText = entry.swapped ? 'Present = 0 · 已换出（Swapped = 1）' : 'Present = 0 · 采样时未驻留';
       stateClass = ' is-absent';
+      plainBadge = entry.swapped ? '已经换出' : '尚未驻留';
     }
     const written = entry?.expected_written;
     return `<div class="tracker-stage${stateClass}${isNow ? ' is-now' : ''}"${isNow ? ' aria-current="step"' : ''}>
       <span class="tracker-stage-name">${esc(label)}${isNow ? '（当前）' : ''}</span>
       <strong class="tracker-stage-state">${esc(stateText)}</strong>
       ${typeof written === 'boolean' ? `<span class="tracker-stage-write">${written ? '已包含实验写入位置' : '未包含实验写入位置'}</span>` : ''}
+      <span class="tracker-stage-plain">${esc(plainBadge)}</span>
     </div>`;
   }).join('');
 
+  const pageTip = entry => entry.page_index === 1
+    ? '第 2 页（0 起算索引 #1）：用来观察“刚申请未驻留 → 写入后驻留”的标准示范页'
+    : `第 ${entry.page_index + 1} 页（0 起算索引 #${entry.page_index}）：${entry.label}`;
+
+  const primaryIds = [1, 0, 32768];
+  const primaryEntries = primaryIds.map(id => baseEntries.find(e => e.page_index === id)).filter(Boolean);
+  const secondaryEntries = baseEntries.filter(e => !primaryIds.includes(e.page_index));
+  const renderPickBtn = (entry, extraCls = '') => `<button type="button" class="tracker-pick${extraCls ? ' ' + extraCls : ''}" data-track-page="${esc(entry.page_index)}" aria-pressed="${entry === selected}" title="${esc(pageTip(entry))}">${esc(pageLabel(entry))}</button>`;
+
   return `<div class="tracker-head">
       <strong>跟踪同一虚拟页的驻留状态</strong>
-      <span class="tracker-sub">建议先看第 2 页（#1）：看同一张页卡如何从「还没驻留」随写入变成「已经驻留」。</span>
+      <span class="tracker-sub">先看第 2 页（#1），切换步骤时留意同一地址的驻留位。</span>
+      <div class="tracker-legend" aria-label="页标签图例">
+        <span><code>#数字</code> 0 起算页号（如 #1 = 第 2 页）</span>
+        <span><code>Present</code> 表示采样时是否驻留（0 未驻留，1 已驻留）</span>
+        <span><code>PFN</code> 物理页框编号</span>
+        <span><code>A/B/C 段</code> 分批写入的前 ¼ / 中 ¼ / 后 ½</span>
+      </div>
     </div>
     ${spotlightHtml}
     <p class="tracker-selected-info">当前抽样页 <strong>${esc(pageLabel(selected))}</strong>（虚拟地址 <code>${esc(formatHex(selected.vaddr))}</code>）的四个时刻对照：</p>
     <div class="tracker-timeline">${timelineHtml}</div>
     <div class="tracker-switch-wrap">
-      <span class="tracker-switch-note">看懂这一页后，可换其他抽样页对比（<code>#数字</code> 为从 0 起算的页号索引，如 <code>#1</code> 即第 2 页）：</span>
-      <div class="tracker-picks" role="group" aria-label="选择跟踪的抽样页">
-        ${baseEntries.map(entry => `<button type="button" class="tracker-pick" data-track-page="${esc(entry.page_index)}" aria-pressed="${entry === selected}">${esc(pageLabel(entry))}</button>`).join('')}
+      <div class="tracker-picks-group">
+        <span class="tracker-switch-note">推荐先看这几页（#1 标准按需、#0 申请即驻留、#32768 B 段首）：</span>
+        <div class="tracker-picks" role="group" aria-label="推荐优先对比的抽样页">
+          ${(primaryEntries.length ? primaryEntries : baseEntries).map(entry => renderPickBtn(entry)).join('')}
+        </div>
       </div>
+      ${primaryEntries.length && secondaryEntries.length ? `<div class="tracker-picks-group is-secondary">
+        <span class="tracker-switch-note">其余分段边界页：</span>
+        <div class="tracker-picks" role="group" aria-label="选择其他分段边界抽样页">
+          ${secondaryEntries.map(entry => renderPickBtn(entry, 'is-subtle')).join('')}
+        </div>
+      </div>` : ''}
     </div>`;
 }
 
@@ -907,19 +1022,44 @@ function renderMemorySteps(c, cases) {
     ['目标映射 RSS', kib(sample.rss_kib), stackRssDiff ? { primary: true, explain: '栈实际驻留物理内存', delta: `较上步 +${kib(stackRssDiff)} ↑`, tone: 'up', changed: true } : { primary: true, explain: '栈实际驻留物理内存' }]
   ] : [];
 
+  const demandWatchMap = {
+    before_alloc: '记下申请前进程总 RSS 基线',
+    allocated: '虚拟范围已达 512 MiB，但物理 RSS 几乎为 0',
+    write_quarter: '对照本步的写入范围、目标映射 RSS 和所选页的驻留位',
+    write_half: '继续写前 ½，观察物理 RSS 与缺页增量变化',
+    write_all: '全部写入位置触碰完毕，对照虚拟大小与实际 RSS',
+    freed: '释放后映射撤销，虚拟空间与驻留清零'
+  };
+  const stackWatchMap = [
+    '设好 RLIMIT_STACK 上限，只分少量初始栈页',
+    '每层递归压栈写局部数组，栈映射与物理 RSS 一起涨',
+    outcome?.signal === 11 ? '撞穿栈上限红线 → 内核发出 SIGSEGV (11) 终止进程' : '未越过上限，顺利返回退出码 0'
+  ];
+  const syncBanner = renderActionSyncBanner(
+    codeTrace,
+    demand ? (demandWatchMap[sample?.phase] || '') : (stackWatchMap[state.phase] || ''),
+    demand ? (sample?.phase?.startsWith('write_') || sample?.phase === 'allocated') : state.phase > 0
+  );
+  const demandVisualHtml = demand ? renderDemandVisualBar(sample) : renderStackVisualBar(sample, c.parameters.limit_kib, outcome, last);
+  const trackerPreHint = demand && !controlled && sample?.phase === 'before_alloc' && samples.some(s => normalizePagemap(s)?.entries?.length)
+    ? '<p class="tracker-preview-note"><strong>第 2 页（#1）跟踪卡片待就位：</strong>下一步调用 <code>malloc(512 MiB)</code> 拿到虚拟区间后，下方会出现单页驻留跟踪卡。</p>'
+    : '';
+
   $('#content').innerHTML = `<section class="seq-reading focused-lesson${demand ? ' demand-reading' : ''}"><header class="focus-intro"><small class="question-kicker">实验 3.3 · ${processThp ? '512 MiB 进程级大页对照' : controlled ? '512 MiB 透明大页对照' : demand ? '按需调页' : '栈增长与溢出'} · ${replayOriginLabel(state.report)}</small><h1>${title}</h1>
     ${state.phase === 0 ? `<p>${demand ? '先猜一猜：刚拿到 512 MiB 虚拟地址时，物理内存（RSS）到底涨没涨？接着每写一段，看内核怎样按需分物理页。' : '跟着递归一层层往下钻，看栈怎么自动扩张，直到撞穿上限触发 SIGSEGV！'}</p>` : ''}
     ${briefHtml}</header>
     ${modeSwitcher}${stackConditions}${steps.length ? stepNavigation(steps.map(s => s.title), state.phase, 'data-course-step') : ''}
     <section class="seq-panel" id="sequence-result"><div class="panel-title-row"><h2 id="memory-heading">${esc(step?.title || '缺少采样')}</h2>${last ? stackBadge : ''}${controlledSelector}</div>
     ${promptHtml}
+    ${syncBanner}
     ${codePanel}
-    ${controlled ? '<details class="secondary-fold"><summary>查看这一组的单步记录</summary>' : ''}
-    ${step ? stepExplanation(step.program, step.kernel, step.result) : missingReading()}
     ${sample && sample.phase !== 'before_alloc' ? sampleReadings(demand
       ? demandStepReadings(sample, samples[state.phase - 1], controlled)
       : stackReadingItems) : ''}
+    ${demandVisualHtml}
+    ${trackerPreHint}
     ${pageTrackerHtml}
+    ${step ? `<details class="secondary-fold mechanism-fold"><summary>展开机制文字讲解（程序动作 / 内核处理 / 实测）</summary>${stepExplanation(step.program, step.kernel, step.result)}</details>` : missingReading()}
     ${demand && !controlled && sample
       ? (pageTrackerHtml
         ? `<details class="secondary-fold pagemap-fold" id="demand-pagemap-fold"><summary>进阶核验：查看全部 ${sample.pagemap?.sampled_count || 8} 个抽样页的 PFN 与 64 位页表项明细</summary>${renderDemandPagemapPanel(sample, { caseRecord: c, findings: state.report?.diagnosis?.findings })}</details>`
@@ -931,8 +1071,7 @@ function renderMemorySteps(c, cases) {
         ? {smaps: '找映射大小和 RSS（smaps）', pagemap: '查抽样页的 Present（pagemap）', jsonl: '核对本步采样读数（JSONL）'}
         : {smaps: '查栈映射（smaps）', jsonl: '查栈上限或退出状态（JSONL）'}}, ['jsonl','smaps','pagemap','kernel'])}</div></details>` : ''}
     ${step && c.validation?.status !== 'passed' ? `<p class="integrity-warning">本次实测与预期有差异。<a href="/#${new URLSearchParams({run:state.id,topic:'evidence'})}">查看核对结果</a></p>` : ''}
-    ${controlled ? '</details>' : ''}
-    ${original}${demand && sample ? `<div class="lesson-note-action"><a class="note-inline-link" href="${esc(worksheetHref(c, sample))}">去笔记页引用本步数据写总结 →</a></div>` : ''}
+    ${original}${demand && sample ? `<div class="lesson-note-action"><a class="note-inline-link" href="${esc(worksheetHref(c, sample))}">去 3.3 课程思考题与 C 编程练习页 →</a></div>` : ''}
     ${!controlled && (last || !step) ? lessonPractice(c.suite, demand ? '再跑一次，比较驻留量' : '复做不同栈上限的对照', reading, '', runHint) : ''}
     ${takeawayHtml}
     ${demand && last ? '<p><a href="/labs/3.3?replay=stack">选做：看栈增长与溢出</a></p>' : ''}

@@ -32,8 +32,9 @@ async page => {
   await preview.getByRole('link', {name: '查看写入前后的页表'}).click();
   const openPagemapDetails = async () => {
     const fold = page.locator('#demand-pagemap-fold');
-    if (await fold.count() && !await fold.evaluate(node => node.open)) {
-      await fold.locator('> summary').click();
+    await fold.waitFor();
+    if (!await fold.evaluate(node => node.open)) {
+      await fold.locator(':scope > summary').click();
     }
   };
   await openPagemapDetails();

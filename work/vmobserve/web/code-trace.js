@@ -262,12 +262,14 @@ export function renderCodeTracePanel(trace, options = {}) {
   const previewLine = activeLines.find(line => !line.code.trim().startsWith('/*')) || activeLines[0] || trace.lines[0];
   const previewSnippet = previewLine ? previewLine.code.trim() : '';
   const previewNum = previewLine ? `第 ${previewLine.num} 行` : '';
+  const previewNote = previewLine?.note ? `<span class="code-runtime-pill">${esc(previewLine.note)}</span>` : '';
   return `<details class="code-trace-panel"${isOpen ? ' open' : ''} aria-label="${esc(trace.title)}">
     <summary class="code-trace-summary">
-      <span class="code-trace-badge">C 代码摘要</span>
+      <span class="code-trace-badge">▶ 本步源码</span>
       <span class="code-trace-current-preview">
         <strong>${esc(previewNum)}</strong>
         <code>${esc(previewSnippet)}</code>
+        ${previewNote}
       </span>
       <span class="code-trace-toggle">看本步代码上下文</span>
     </summary>
@@ -290,6 +292,32 @@ export function renderCodeTracePanel(trace, options = {}) {
       <p class="code-trace-caption">${esc(trace.caption)}</p>
     </div>
   </details>`;
+}
+
+/**
+ * 渲染首屏同屏可见的“本步执行动作 → 重点观测变化”联动胶囊条（不用展开折叠也能把代码行与内存变化连起来）。
+ * @param {ReturnType<typeof buildCodeTrace>} trace
+ * @param {string} watchChange 这一步重点发生变化的读数/现象
+ * @param {boolean} lit 是否高亮点亮本步执行动作
+ * @returns {string}
+ */
+export function renderActionSyncBanner(trace, watchChange = '', lit = false) {
+  if (!trace?.lines?.length) return '';
+  const activeLines = trace.lines.filter(line => line.state === 'current');
+  const previewLine = activeLines.find(line => !line.code.trim().startsWith('/*')) || activeLines[0];
+  if (!previewLine) return '';
+  const note = previewLine.note ? ` <span class="action-sync-runtime">${esc(previewLine.note)}</span>` : '';
+  return `<div class="action-sync-banner${lit ? ' is-lit' : ''}" role="note" aria-label="本步源码与现象联动">
+    <div class="action-sync-code">
+      <span class="action-sync-kicker">▶ 正在执行（第 ${previewLine.num} 行）</span>
+      <code>${esc(previewLine.code.trim())}</code>${note}
+    </div>
+    ${watchChange ? `<div class="action-sync-arrow" aria-hidden="true">→</div>
+    <div class="action-sync-effect">
+      <span class="action-sync-kicker">重点变化</span>
+      <strong>${esc(watchChange)}</strong>
+    </div>` : ''}
+  </div>`;
 }
 
 /**

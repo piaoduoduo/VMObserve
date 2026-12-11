@@ -1,6 +1,6 @@
 import { $, state, esc, kib, table, runTargetLabel, evidenceButtons, stepNavigation, stepExplanation, stepControls, sampleReadings, lessonPractice, missingReading, thpPairs } from './ui.js';
 import { normalizePagemap, renderCowPagemapPanel, renderThpPagemapPanel, resolveDiagnosisGuard } from './pagemap-view.js';
-import { buildCodeTrace, renderCodeTracePanel, renderStepPrompt, renderStepTakeaway, renderCowContextBadges, renderOriginalLabBrief } from './code-trace.js';
+import { buildCodeTrace, renderCodeTracePanel, renderActionSyncBanner, renderStepPrompt, renderStepTakeaway, renderCowContextBadges, renderOriginalLabBrief } from './code-trace.js';
 
 function renderTHP() {
   const groups = thpPairs(state.report.cases);
@@ -160,21 +160,101 @@ function renderTHP() {
       : '至少一组读回结果未采到或与预期有偏差，请展开下方 JSONL 原文核对。',
     '可以调整下方条件再跑一组对照，或继续第 4 组，观察进程的创建、替换与回收。']
   ];
-  const thpCodePanel = renderCodeTracePanel(buildCodeTrace('thp', step, { pattern }));
+  const thpCodeTrace = buildCodeTrace('thp', step, { pattern });
+  const thpCodePanel = renderCodeTracePanel(thpCodeTrace);
   const thpBrief = renderOriginalLabBrief('thp', {
     pattern,
     regionKib: conditions[0]?.region_bytes != null ? conditions[0].region_bytes / 1024 : null,
     strideKib: conditions[0]?.stride_bytes != null ? conditions[0].stride_bytes / 1024 : null,
     writes: conditions[0]?.writes
   });
+  const preSamples = sides.map(c => c?.data?.samples.find(s => s.phase === 'untouched'));
+  const thpReadingsList = (() => {
+    if (step === 0) {
+      const reg = conditions[0]?.region_bytes != null ? bytesLabel(conditions[0].region_bytes) : '—';
+      const stride = conditions[0]?.stride_bytes != null ? bytesLabel(conditions[0].stride_bytes) : '—';
+      return [
+        ['目标区域大小', reg, { primary: true, explain: '两组虚拟范围完全一致', delta: policy ? '切换进程全局开关' : '只切换 madvise 建议', tone: 'flat' }],
+        ['计划写入动作', `${conditions[0]?.writes ?? '—'} 次写`, { primary: true, explain: `每隔 ${stride} 只写 1 字节`, delta: '写入动作两边一模一样', tone: 'flat' }]
+      ];
+    }
+    if (step === 1) {
+      return [
+        [`${labels[0]} · 写入前 RSS`, kib(r0), { primary: true, explain: `虚拟 Size ${kib(samples[0]?.size_kib)}`, delta: '还没写入，物理占用极少', tone: 'flat' }],
+        [`${labels[1]} · 写入前 RSS`, kib(r1), { primary: true, explain: `虚拟 Size ${kib(samples[1]?.size_kib)}`, delta: '两组此时起点几乎一致', tone: 'flat' }]
+      ];
+    }
+    if (step === 2) {
+      const dr0 = r0 != null && preSamples[0]?.rss_kib != null ? r0 - preSamples[0].rss_kib : null;
+      const dr1 = r1 != null && preSamples[1]?.rss_kib != null ? r1 - preSamples[1].rss_kib : null;
+      const dh1 = h1 != null && preSamples[1]?.huge_kib != null ? h1 - preSamples[1].huge_kib : null;
+      const deltaText = (diff, suffix = '') => {
+        if (diff == null) return '缺少写入前或本步采样';
+        if (diff === 0) return '与写入前相同';
+        return `较写入前 ${diff > 0 ? '+' : '−'}${kib(Math.abs(diff))} ${diff > 0 ? '↑' : '↓'}${suffix}`;
+      };
+      return [
+        [`${labels[0]} · 写后 RSS`, kib(r0), {
+          primary: true,
+          explain: `${f0 ?? '—'} 次缺页 · 匿名大页 ${kib(h0)}`,
+          delta: deltaText(dr0),
+          tone: dr0 > 0 ? 'up' : dr0 < 0 ? 'down' : 'flat',
+          changed: Boolean(dr0)
+        }],
+        [`${labels[1]} · 写后 RSS`, kib(r1), {
+          primary: true,
+          explain: `${f1 ?? '—'} 次缺页 · 匿名大页 ${kib(h1)}`,
+          delta: deltaText(dr1, dr1 > 0 && ratio != null && ratio > 1 ? `（约 ${ratio}×）` : ''),
+          tone: dr1 > 0 ? 'up' : dr1 < 0 ? 'down' : 'flat',
+          changed: Boolean(dr1)
+        }],
+        ['匿名大页差距', `${kib(h0)} vs ${kib(h1)}`, {
+          explain: 'AnonHugePages（实际占用的 2 MiB 大页）',
+          delta: !samples.every(Boolean)
+            ? '缺少完整对比采样'
+            : Number.isFinite(dh1) && dh1 > 0
+              ? `${labels[1]}新增 +${kib(dh1)} ↑`
+              : '本轮两组均未分到大页',
+          tone: Number.isFinite(dh1) && dh1 > 0 ? 'up' : 'flat',
+          changed: Boolean(samples.every(Boolean) && Number.isFinite(dh1) && dh1 > 0)
+        }]
+      ];
+    }
+    return [
+      [`${labels[0]} · 读回校验`, values[0] ? String(values[0].sum) : '—', { primary: true, explain: `预期 ${conditions[0]?.writes ?? '—'}`, delta: values[0]?.ok ? '逐字节完全一致 ✓' : '待核对', tone: 'flat' }],
+      [`${labels[1]} · 读回校验`, values[1] ? String(values[1].sum) : '—', { primary: true, explain: `预期 ${conditions[1]?.writes ?? '—'}`, delta: values[1]?.ok ? '底层换页粒度对代码透明 ✓' : '待核对', tone: 'flat' }]
+    ];
+  })();
+  const thpWatch = [
+    '两组代码与写入动作完全一致，只切换透明大页开关',
+    '写入前先记基线：大块虚拟区间已建，物理 RSS 尚未拉大',
+    samples.every(Boolean) && h1 > 0 && h0 === 0
+      ? `同样写 ${conditions[0]?.writes ?? '少量'} 字节，${labels[1]}组触发了 ${kib(h1)} 透明大页`
+      : '对比写入后的两组 RSS、AnonHugePages 与次缺页变化',
+    allValuesOk ? '两组读回总和完全相等，证明大页对程序逻辑透明' : '核对两组读回数据总和'
+  ];
+  const thpSyncBanner = renderActionSyncBanner(thpCodeTrace, thpWatch[step] || '', step === 2);
+  const thpGranularityVisual = step === 2 && samples.every(Boolean) && !guard.caseBlocked && h0 === 0 && h1 > 0
+    ? `<div class="thp-granularity-card" role="note" aria-label="按本轮写入方式比较两组实测">
+          <div class="thp-g-side">
+            <strong>${esc(labels[0])} · ${pattern === 'full' ? '每个基础页都写过' : '隔开写，每次只写一个字节'}</strong>
+            <div class="thp-g-blocks is-small"><span class="thp-g-touch">驻留 ${esc(kib(r0))}</span><span class="thp-g-empty">匿名大页 ${esc(kib(h0))} · 次缺页 ${esc(f0 ?? '—')} 次</span></div>
+          </div>
+          <div class="thp-g-side is-huge">
+            <strong>${esc(labels[1])} · 写入位置相同，这组用上了大页</strong>
+            <div class="thp-g-blocks is-huge"><span>驻留 ${esc(kib(r1))}，其中匿名大页 ${esc(kib(h1))} · 次缺页 ${esc(f1 ?? '—')} 次</span></div>
+          </div>
+        </div>`
+    : '';
   $('#content').innerHTML = `<section class="seq-reading focused-lesson"><header class="focus-intro"><small class="question-kicker">拓展实验 · 透明大页 · ${writeName(pattern)}</small>
-    <h1>同样的写法，为什么用的物理内存差这么大？</h1>
+    <h1>${pattern === 'full' ? '每页都写一遍，大页会怎样影响缺页次数？' : '同样隔开写几个字节，两组各占多少物理内存？'}</h1>
     ${thpBrief}</header>
     ${selector}${stepNavigation(titles, step, 'data-course-step')}
     <section id="sequence-result" class="seq-panel"><h2>${titles[step]}</h2>
     ${renderStepPrompt(...(thpPrompts[step] || []))}
+    ${thpSyncBanner}
     ${thpCodePanel}
-    ${readings.some(Boolean) ? explanation : missingReading()}${compareVisual}${table(headers, rows)}
+    ${sampleReadings(thpReadingsList)}${compareVisual}${thpGranularityVisual}${readings.some(Boolean) ? `<details class="secondary-fold mechanism-fold"><summary>展开本步详细文字讲解（程序 / 内核 / 实测）</summary>${explanation}</details>` : missingReading()}${table(headers, rows)}
     ${(step === 1 || step === 2) && samples.some(Boolean)
       ? (hasPagemap
         ? `<details class="secondary-fold pagemap-fold"><summary>进阶实证：从 /proc/pid/pagemap 看 2 MiB 物理页帧连续性对照</summary>${renderThpPagemapPanel(samples, labels, undefined, context)}</details>`
@@ -345,9 +425,46 @@ function renderBaseline() {
   }
   const cowTakeaway = cowStepTakeaway();
   const isForked = sample && (sample.phase === 'fork_shared' || sample.phase.startsWith('child_write'));
-  const cowCodePanel = renderCodeTracePanel(buildCodeTrace('cow', sample?.phase || 'untouched', {
+  const cowCodeTrace = buildCodeTrace('cow', sample?.phase || 'untouched', {
     mib: c.parameters.mib, fraction, role: sample?.role || 'parent'
-  }));
+  });
+  const cowCodePanel = renderCodeTracePanel(cowCodeTrace);
+  const cowWatchMap = {
+    untouched: '只画了虚拟映射范围，物理 RSS 尚未分配',
+    read_all: '只读一遍发生缺页，但物理 RSS 未涨（指向共享零页）',
+    write_quarter: '首次写入触发独立分配清零物理页，RSS 上涨',
+    write_all: '写满全区，独占状态下 RSS 等于 PSS',
+    fork_shared: '刚 fork 后父子各自 RSS 相等，但共享使每人 PSS 只算一半',
+    child_write: fraction === '0' ? '零改写下物理页完全不复制，父子继续共享' : `只复制被改写的 ${fraction} 页，未写页仍共享`,
+    child_write_quarter: '只复制被改写的 1/4 页，未改写页保持共享'
+  };
+  const cowSyncBanner = sample ? renderActionSyncBanner(
+    cowCodeTrace,
+    cowWatchMap[sample.phase] || '',
+    sample.phase === 'fork_shared' || sample.phase.startsWith('child_write') || sample.phase.startsWith('write_')
+  ) : '';
+  const cowFlowVisual = (() => {
+    if (!sample || !peer || pairGuard.caseBlocked) return '';
+    if (sample.phase === 'fork_shared') {
+      return `<div class="cow-flow-visual" role="note" aria-label="父子共享物理页流向">
+        <div class="cow-flow-node"><strong>父进程页表</strong><span>RSS ${esc(kib(sample.rss_kib))}</span></div>
+        <div class="cow-flow-mid is-shared"><b>只读共享同一批物理页框</b><small>PTE 标为只读 · 各算 ½ PSS (${esc(kib(sample.pss_kib))})</small></div>
+        <div class="cow-flow-node"><strong>子进程页表</strong><span>RSS ${esc(kib(peer.rss_kib))}</span></div>
+      </div>`;
+    }
+    if (sample.phase.startsWith('child_write')) {
+      const zeroWrite = fraction === '0';
+      return `<div class="cow-flow-visual" role="note" aria-label="改写后物理页共享与分裂">
+        <div class="cow-flow-node"><strong>父进程（守住原页）</strong><span>PSS ${esc(kib(sample.role === 'parent' ? sample.pss_kib : peer.pss_kib))}</span></div>
+        <div class="cow-flow-mid ${zeroWrite ? 'is-shared' : 'is-split'}">
+          <b>${zeroWrite ? '未改写 · 整段继续共享' : `写时复制：只把被改写页 (${esc(fraction)}) 拷出新物理页`}</b>
+          <small>${zeroWrite ? `父子合计 PSS ${esc(totalPssText)}` : `未写页仍共占 1 份 · 父子合计 PSS ${esc(totalPssText)}`}</small>
+        </div>
+        <div class="cow-flow-node"><strong>子进程（${zeroWrite ? '未改写' : '部分独占新页'}）</strong><span>PSS ${esc(kib(sample.role === 'child' ? sample.pss_kib : peer.pss_kib))}</span></div>
+      </div>`;
+    }
+    return '';
+  })();
   $('#content').innerHTML = `<section class="seq-reading focused-lesson"><header class="focus-intro"><small class="question-kicker">拓展实验 · 写时复制</small>
     <h1>fork 之后，哪些物理页会“分家”复制？</h1>
     <p>父进程先写满 ${esc(c.parameters.mib)} MiB，fork 后看子进程${fraction === '0' ? '一页不改' : '只改写 ' + esc(fraction) + ' 的页'}。跟着父子各自的 PSS 和页帧号（PFN），亲眼见证写时复制（COW）如何省下内存！</p>
@@ -356,8 +473,9 @@ function renderBaseline() {
     <section class="seq-panel" id="sequence-result"><h2>${esc(selected?.[0] || '缺少采样')}</h2>
     ${renderCowContextBadges(sample, c.data?.cow)}
     ${cowPrompt}
+    ${cowSyncBanner}
     ${cowCodePanel}
-    ${sample ? stepExplanation(...selected.slice(1)) + sampleReadings(readings) + pssFormula + renderCowPagemapPanel(sample, peer, c.data?.cow, { caseRecord: c, findings: state.report?.diagnosis?.findings }) : missingReading()}
+    ${sample ? sampleReadings(readings) + cowFlowVisual + pssFormula + renderCowPagemapPanel(sample, peer, c.data?.cow, { caseRecord: c, findings: state.report?.diagnosis?.findings }) + `<details class="secondary-fold mechanism-fold"><summary>展开本步详细文字讲解（程序 / 内核 / 实测）</summary>${stepExplanation(...selected.slice(1))}</details>` : missingReading()}
     ${sample ? `<details class="secondary-fold"><summary>${isForked ? '找出父子进程各分摊多少内存' : '核对父进程的驻留量和页表'}</summary>
       <p class="raw-guide">可点下方按钮核对本进程 <code>smaps</code>（Rss / Pss / Private_Dirty）与 <code>pagemap</code> 页帧号。</p>
       <div class="raw-links">${evidenceButtons(c, {phase: sample.phase, role: sample.role, stepLabel: selected[0], labels: {smaps: '找 RSS、PSS 和私有脏页（smaps）', pagemap: '找当前进程的页帧号（pagemap）', jsonl: '核对当前进程读数（JSONL）'}}, ['jsonl','smaps','pagemap','stderr'])}</div></details>` : ''}

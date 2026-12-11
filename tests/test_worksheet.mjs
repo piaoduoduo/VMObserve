@@ -21,6 +21,8 @@ test('worksheet preserves phase, isolates attempts and offers explicit legacy re
     .map(name => [name, globalThis[name]]))};
   let controls;
   const element = selector => {
+    // The worksheet has its own <main class="lesson-page">. Only the replay page has #content.
+    if (selector === '#content') return controls.get(selector) ?? null;
     if (!controls.has(selector)) controls.set(selector, {
       value: '', innerHTML: '', hidden: true, listeners: {},
       insertAdjacentHTML() {},
@@ -145,10 +147,12 @@ test('worksheet preserves phase, isolates attempts and offers explicit legacy re
 
     const originalState = {...state};
     try {
+      controls.set('#content', {innerHTML: ''});
       Object.assign(state, {report, id: 'local--test-run', selected: 1, phase: 3});
       renderCourse();
       assert.match(element('#content').innerHTML, /case=course-1&amp;phase=write_half&amp;verification=1#case-observation/);
     } finally {
+      controls.delete('#content');
       Object.assign(state, originalState);
     }
 

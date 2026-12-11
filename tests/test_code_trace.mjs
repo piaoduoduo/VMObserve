@@ -7,6 +7,7 @@ import {
   renderStepTakeaway,
   renderOriginalLabBrief,
   renderCowContextBadges,
+  renderActionSyncBanner,
   isCodeTraceOpen,
   setCodeTraceOpen
 } from '../work/vmobserve/web/code-trace.js';
@@ -161,4 +162,10 @@ test('HTML 渲染助手：折叠面板结构完整、含当前行预览且正确
   assert.match(zeroBadgesHtml, /父进程视角/);
   assert.match(zeroBadgesHtml, /零改写对照/);
   assert.match(zeroBadgesHtml, /目标匿名映射整段/);
+
+  const syncHtml = renderActionSyncBanner(trace, '堆顶上涨且第 1 块驻留', true);
+  assert.match(syncHtml, /class="action-sync-banner is-lit"/);
+  assert.match(syncHtml, /正在执行（第 4 行）/);
+  assert.match(syncHtml, /p1 = 0x55&lt;script&gt;/);
+  assert.match(syncHtml, /堆顶上涨且第 1 块驻留/);
 });

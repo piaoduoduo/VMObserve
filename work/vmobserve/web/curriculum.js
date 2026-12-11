@@ -116,7 +116,7 @@ export function directory(active) {
       setMenu(false);
     }
   });
-  $('#content').addEventListener('click', event => {
+  ($('main') || $('#content'))?.addEventListener('click', event => {
     if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     const link = event.target.closest('.lab-neighbours a, .replay-navigation a, .seq-navigation a');
     if (!link || !activeCourseGroup) return;

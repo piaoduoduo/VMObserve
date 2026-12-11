@@ -206,7 +206,11 @@ try {
   await check(plan[4], async () => {
     await page.locator('#toggle-runs').click();
     const other = 'example--20261118T013159.221864Z';
-    await page.locator('#runs [data-run="' + other + '"]').click();
+    const row = page.locator('[data-run="' + other + '"]');
+    for (const section of await page.locator('#runs details').filter({has: row}).all()) {
+      if (!await section.evaluate(node => node.open)) await section.locator(':scope > summary').click();
+    }
+    await row.click();
     await page.waitForFunction(id => new URLSearchParams(location.hash.slice(1)).get('run') === id, other);
     await open(demandPath);
     await page.locator('#replay-notes > summary').click();
@@ -239,9 +243,10 @@ try {
     return {screenshot: await screenshot('05-thp-source')};
   });
   await check(plan[7], async () => {
-    await page.goto(base + '/lesson?verification=1&run=' + demandId + '&case=demand512-1');
+    await page.goto(base + '/lesson?verification=1&run=' + demandId + '&case=demand512-1&phase=write_quarter');
     const picker = page.locator('#lesson-phase');
     await picker.waitFor();
+    assert.equal(await picker.inputValue(), 'write_quarter');
     await picker.press('Home');
     for (let i = 0; i < 5; i++) await picker.press('ArrowDown');
     assert.equal(await picker.inputValue(), 'write_all');
