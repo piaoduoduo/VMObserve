@@ -38,8 +38,12 @@ export function noteReplayPosition(reportCases, binding) {
     if (JSON.stringify(pair.map(item => item.id)) !== JSON.stringify(binding.case_ids)) selected = -1;
   }
   if (selected < 0) throw new Error('报告中找不到笔记对应的案例，请保留笔记并核对记录。');
-  return new URLSearchParams({run: binding.selected_record, topic: binding.topic,
+  const position = new URLSearchParams({run: binding.selected_record, topic: binding.topic,
     case: selected, step: binding.step_index});
+  if (cases[selected]?.suite === 'demand512' && Number.isSafeInteger(binding.page_index) && binding.page_index >= 0) {
+    position.set('page', binding.page_index);
+  }
+  return position;
 }
 
 export function renderNoteLibrary(host, binding, store, restore, status) {

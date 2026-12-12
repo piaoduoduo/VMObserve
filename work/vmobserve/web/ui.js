@@ -6,6 +6,7 @@ const state = {
   tab: 'sequence',
   selected: 0,
   phase: 0,
+  trackedPage: null,
   job: null,
   sequenceTrial: null,
   config: null,

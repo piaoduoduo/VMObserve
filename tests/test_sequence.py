@@ -73,6 +73,18 @@ class SequenceTests(unittest.TestCase):
         describe_allocations(actions, samples, ['1100','a100','b100'], [100]*3)
         self.assertEqual([a['allocation_source'] for a in actions[1:3]], ['unresolved','unresolved'])
 
+    def test_heap_extension_can_supply_only_the_tail_of_a_block(self):
+        actions = trace_actions(trace())
+        samples = [{'program_break': '4000'} for _ in range(5)]
+        samples[3]['blocks'] = [{}, {}, {'mapping': {'pathname': '[heap]'}}]
+        describe_allocations(actions, samples, ['1100', '2100', '3ff0'], [100] * 3)
+        self.assertEqual(actions[2]['allocation_source'], 'extended_heap')
+        self.assertEqual(actions[2]['source_line'], actions[2]['events'][0]['line'])
+        # A brk during the same action does not prove that an unrelated block used it.
+        describe_allocations(actions, samples, ['1100', '2100', '3100'], [100] * 3)
+        self.assertEqual(actions[2]['allocation_source'], 'unresolved')
+        self.assertNotIn('source_line', actions[2])
+
     def test_merged_vma_is_counted_once_and_freed_blocks_are_not_live(self):
         mapping = dict(start='1000', end='9000', header='test', pathname='')
         mapping.update({k: (32 if k == 'size_kib' else 8) for k in FIELDS})

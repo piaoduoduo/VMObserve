@@ -81,11 +81,11 @@ export function buildCodeTrace(experiment, stepKey, runtime = {}) {
 
     const map = [
       { done: [2], cur: [3], cap: '程序刚起步，一行 malloc 还没调，先把初始堆顶和地址底图记下来。' },
-      { done: [2, 3], cur: [4], cap: '要一块 1 KiB 的“小零钱”，看看 glibc 会不会去推高堆顶（brk）。' },
-      { done: [2, 3, 4], cur: [5], cap: '胃口涨到 256 KiB！超过堆的胃口阈值，看看它是不是改走 mmap 单开地块。' },
-      { done: [2, 3, 4, 5], cur: [6], cap: '再来 1 MiB 大块！盯紧两次 mmap 出来的地址，看它们会不会首尾无缝拼成一整段。' },
-      { done: [2, 3, 4, 5, 6], cur: [7], cap: '三块全部 free 还回去——同样是释放，堆里的小块和 mmap 的大块下场可大不一样！' },
-      { done: [2, 3, 4, 5, 6, 7], cur: [8], cap: '五次快照齐活！把刚才抓到的指针地址、合并规律和去重 RSS 算式串成完整结论。' }
+      { done: [2, 3], cur: [4], cap: '申请 1 KiB，查 p1 落在哪段映射里，再看堆顶是否变化。' },
+      { done: [2, 3, 4], cur: [5], cap: '申请 256 KiB，核对这次 malloc 期间的 brk、mmap 和 p2 地址。' },
+      { done: [2, 3, 4, 5], cur: [6], cap: '再申请 1 MiB，把 p2 和 p3 分别放回 maps，看看它们各落在哪一行。' },
+      { done: [2, 3, 4, 5, 6], cur: [7], cap: '三次 free 之后，核对堆顶和三个旧地址所在的映射。' },
+      { done: [2, 3, 4, 5, 6, 7], cur: [8], cap: '把五次快照连起来，同一段映射的 RSS 只算一次。' }
     ];
     const spec = map[Math.min(Math.max(0, step), map.length - 1)];
     return {
@@ -170,7 +170,7 @@ export function buildCodeTrace(experiment, stepKey, runtime = {}) {
     const map = [
       { done: [], cur: [2], cap: '先用 setrlimit 给栈画好“警戒线”，递归大戏还没开场。' },
       { done: [2, 3], cur: [4, 5, 6], cap: '每往下钻一层就叠一个局部数组并写入，栈就像弹簧一样自动向下伸长。' },
-      { done: [2, 3, 4, 5, 6, 7], cur: [8], cap: '父进程通过 wait4 接住最终结局：平安返回退出码，还是撞线吃到 SIGSEGV (11)！' }
+      { done: [2, 3, 4, 5, 6, 7], cur: [8], cap: '父进程通过 wait4 读取子进程的退出码或终止信号。' }
     ];
     const spec = map[Math.min(Math.max(0, step), map.length - 1)];
     return {
@@ -184,6 +184,7 @@ export function buildCodeTrace(experiment, stepKey, runtime = {}) {
     const mib = runtime.mib || 16;
     const frac = runtime.fraction ?? '1/4';
     const role = runtime.role || 'parent';
+    const action = frac === '0' ? '子进程未改写' : frac === '1' ? '子进程全部改写' : `子进程改写 ${frac} 的页`;
     const raw = [
       `/* 拓展实验：写时复制 COW（${mib} MiB，改写比例 ${frac}） */`,
       `p = mmap(NULL, ${mib}*MiB, RW, PRIVATE|ANON, -1, 0);`,
@@ -195,21 +196,22 @@ export function buildCodeTrace(experiment, stepKey, runtime = {}) {
       'if (child == 0) {',
       frac === '0'
         ? '  /* 本组改写比例为 0：子进程保持只读，不写入 */'
-        : `  for (i = 0; i < pages; i += cow_stride) p[i * page] = 2; /* 改写 ${frac} */`,
+        : `  for (i = 0; i < pages; i += cow_stride) p[i * page] = 2; /* ${action} */`,
       '}',
-      '/* 改写后：父子同步核对 PSS、PFN 与页首校验和 */'
+      '/* 本轮结束后：父子同步核对 PSS、PFN 与页首校验和 */'
     ];
     const phase = String(stepKey || 'untouched');
     const notes = {};
     if (phase === 'fork_shared') notes[7] = role === 'child' ? '当前视角：子进程' : '当前视角：父进程';
-    if (phase.startsWith('child_write')) notes[11] = role === 'child' ? '当前视角：子进程（已改写）' : '当前视角：父进程（未改写）';
+    if (phase.startsWith('child_write')) notes[11] = role === 'child'
+      ? `当前视角：子进程（${frac === '0' ? '未改写' : '已改写'}）` : '当前视角：父进程（未改写）';
     const map = {
       untouched: { done: [], cur: [2], cap: '父进程刚圈出一块私有匿名地盘，还没读写，内存条里还是空的。' },
       read_all: { done: [2], cur: [3], cap: '父进程按基础页步长读取。结合本步 RSS、次缺页和抽样页帧，核对能否观察到共享零页。' },
       write_quarter: { done: [2, 3], cur: [4], cap: '父进程每隔 4 页写 1 个字节，在本步读数里核对驻留量。' },
       write_all: { done: [2, 3, 4], cur: [5], cap: '父进程写到每个基础页的首字节，再采样目标映射的驻留量。' },
       fork_shared: { done: [2, 3, 4, 5], cur: [6, 7], cap: `fork() 刚落地，谁还没动手改写——先从${role === 'child' ? '子' : '父'}进程视角看看父子共享现场。` },
-      child_write: { done: [2, 3, 4, 5, 6, 7, 8], cur: [9, 11], cap: `子进程按 ${frac} 改写完毕！当前切到${role === 'child' ? '子' : '父'}进程视角核对分裂与共享。` },
+      child_write: { done: [2, 3, 4, 5, 6, 7, 8], cur: [9, 11], cap: `${action}。从${role === 'child' ? '子' : '父'}进程视角核对 PSS 和抽样页的共享状态。` },
       child_write_quarter: { done: [2, 3, 4, 5, 6, 7, 8], cur: [9, 11], cap: `子进程改写 1/4 完毕！当前切到${role === 'child' ? '子' : '父'}进程视角看哪些页分家了。` }
     };
     const spec = map[phase] || map.untouched;
@@ -224,22 +226,22 @@ export function buildCodeTrace(experiment, stepKey, runtime = {}) {
   const pattern = runtime.pattern === 'full' ? 'full' : 'sparse';
   const strideExpr = pattern === 'sparse' ? '2 * MiB /* 每大页只写 1 字节 */' : 'page /* 逐系统基础页写 */';
   const raw = [
-    '/* 拓展实验：透明大页 THP 双组对照（32 MiB） */',
+    '/* 拓展实验：透明大页 THP 实验（32 MiB） */',
     'base = mmap(NULL, reserve, PROT_NONE, PRIVATE|ANON, -1, 0); /* 先预留空间 */',
     'p = align_up(base + page, 2*MiB); mprotect(p, 32*MiB, RW);  /* 再算 2MiB 对齐 */',
     'madvise(p, 32*MiB, use_thp ? MADV_HUGEPAGE : MADV_NOHUGEPAGE);',
     '/* ② 写入前：先采一次 smaps，核对 Size 与 RSS */',
     `for (size_t off = 0; off < 32*MiB; off += ${strideExpr})`,
     '  p[off] = 1;',
-    '/* ④ 读回求和：验证两种页粒度下程序逻辑完全一致 */',
+    '/* ④ 用相同步长读回写入位置，核对字节总和 */',
     'for (off = 0; off < 32*MiB; off += stride) sum += p[off];'
   ];
   const step = Number(stepKey) || 0;
   const map = [
-    { done: [], cur: [2, 3, 4], cap: '先预留冗余虚拟空间并算出 2 MiB 对齐的 32 MiB 区间，再只切换 madvise 大页开关！' },
-    { done: [2, 3, 4], cur: [5], cap: '动手写入前先拍底照：32 MiB 虚拟地址挂好了，物理内存却几乎是 0。' },
-    { done: [2, 3, 4, 5], cur: [6, 7], cap: '两组跑完一模一样的写入循环——立刻见分晓：4 KiB 小页 vs 2 MiB 大页差多少！' },
-    { done: [2, 3, 4, 5, 6, 7], cur: [8, 9], cap: '逐个读回算总和：结果分毫不差，说明底层换了大页，程序自己完全无感。' }
+    { done: [], cur: [2, 3, 4], cap: '先预留空间，再选取 2 MiB 对齐的 32 MiB 区间，设置透明大页策略。' },
+    { done: [2, 3, 4], cur: [5], cap: '先看写入前的 Size 和 RSS，分清虚拟范围和物理驻留。' },
+    { done: [2, 3, 4, 5], cur: [6, 7], cap: '按设定步长写入，再读 RSS、AnonHugePages 和本步次缺页数。' },
+    { done: [2, 3, 4, 5, 6, 7], cur: [8, 9], cap: '每次写入的值都是 1，按原步长读回并求和，预期总和等于写入位置数。' }
   ];
   const spec = map[Math.min(Math.max(0, step), map.length - 1)];
   return {
@@ -367,18 +369,17 @@ export function renderOriginalLabBrief(experiment, runtime = {}) {
     const isStack = experiment === 'stack';
     const isThpCtrl = experiment === 'demand512-thp';
     const psBlock = !isStack && !isThpCtrl
-      ? `<details class="secondary-fold inline-ps-fold"><summary>查看原版 512 MiB 五次 ps 整进程基准记录</summary><div class="brief-original-ps"><p class="muted">正在载入五次 ps 原始输出…</p></div></details>`
+      ? `<details class="secondary-fold inline-ps-fold" id="original-demand"><summary>原程序的五次 ps 读数</summary><div class="brief-original-ps"><p class="muted">正在载入五次 ps 原始输出…</p></div></details>`
       : '';
     return `<details class="original-brief-fold">
-      <summary>原实验信息 · 指导书第 11–12 页（原任务、代码位置与思考题）</summary>
+      <summary>课内任务 · 指导书第 11–12 页</summary>
       <div class="original-brief-body">
-        <p><strong>原实验任务：</strong>① 按需调页（<code>lab3/lab3_3</code>）：先申请 <code>512 MiB</code>，再按页分批写入 A/B/C 三段，对比每次申请和写入后的内存占用；② 栈增长与溢出：通过 <code>setrlimit(RLIMIT_STACK, ...)</code> 改变栈限额运行深层递归，比较正常返回与栈溢出时的终止状态。</p>
-        <p><strong>当前模式说明：</strong>${isStack
-          ? `递归程序（<code>group3_stack.c</code>）当前设定栈上限 <strong>${kib(runtime.limitKib)}</strong>，每层局部数组 <strong>${kib((runtime.frameBytes || 8192) / 1024)}</strong>，父进程用 <code>wait4</code> 采集退出码或 <code>SIGSEGV (11)</code>。`
+        <p>${isStack
+          ? `运行 <code>group3_stack.c</code>，每层递归使用 ${kib((runtime.frameBytes || 8192) / 1024)} 的局部数组。比较不同栈上限下的映射、RSS 和退出状态。`
           : isThpCtrl
-            ? `受控大页对照（<code>group3_demand.c</code>）：将 <code>512 MiB</code> 对齐区间分别以 <code>MADV_NOHUGEPAGE</code> 与 <code>MADV_HUGEPAGE</code>（以及进程级 <code>PR_SET_THP_DISABLE = ${runtime.processThp === 'disable' ? '1' : '0'}</code>）对比写入缺页与大页驻留。`
-            : `按需调页回放：依次采样申请前、申请后、写到 1/4、写到 1/2、写完和释放后六个时刻，核对 <code>smaps</code> 映射驻留（RSS）与 <code>pagemap</code> 页表 <code>Present</code> 位。`}</p>
-        <p><strong>课内思考题：</strong>第一次访问 512 MiB 内存后程序能继续执行，而递归突破栈边界却会直接终止——请分别用虚拟映射范围、<code>Present</code> 位与内核信号（<code>SIGSEGV</code>）各找一条实测证据解释。</p>
+            ? `<code>group3_demand.c</code> 让两个进程按相同步长写入。一个用 <code>MADV_NOHUGEPAGE</code>，另一个用 <code>MADV_HUGEPAGE</code>。${runtime.processThp ? '两组进程都设置了 PR_SET_THP_DISABLE = ' + (runtime.processThp === 'disable' ? '1' : '0') + '。' : ''}`
+            : '在 <code>lab3/lab3_3</code> 里申请 512 MiB，分三段写入。用 smaps 看这段内存的驻留量，用 pagemap 看选中页的 Present 位。'}</p>
+        <p>想一想，为什么第一次写入匿名页后程序能继续运行，而递归越过栈上限却可能终止？</p>
         ${psBlock}
       </div>
     </details>`;
@@ -401,9 +402,9 @@ export function renderOriginalLabBrief(experiment, runtime = {}) {
   return `<details class="original-brief-fold">
     <summary>原实验信息 · 拓展实验说明与运行参数（thp_probe.c）</summary>
     <div class="original-brief-body">
-      <p><strong>实验背景与目的：</strong>接续 3.3 探究页面粒度对物理内存与缺页中断的影响：两组程序执行完全一致的虚拟内存写入，只切换 <code>madvise(..., MADV_NOHUGEPAGE / MADV_HUGEPAGE)</code>（或进程级 <code>PR_SET_THP_DISABLE</code>）开关。</p>
+      <p><strong>实验目的：</strong>在相同的写入范围和步长下，改变 <code>madvise</code> 大页建议或进程级 <code>PR_SET_THP_DISABLE</code> 开关，观察透明大页如何影响物理内存占用与缺页次数。</p>
       <p><strong>本次运行参数：</strong>目标映射 <strong>${esc(sizeLabel)}</strong>（先 <code>PROT_NONE</code> 预留再用 <code>mprotect</code> 按 2 MiB 对齐开放），写入步长 <strong>${esc(strideLabel)}</strong>，计划写入 <strong>${esc(String(runtime.writes ?? '—'))}</strong> 次。</p>
-      <p><strong>核心核对口径：</strong>对比关闭大页与请求大页两组的 <code>Rss</code>、<code>AnonHugePages</code> 与本步次缺页次数（<code>action_minor</code>），理解“稀疏写省内存需关大页、密集写降缺页宜开大页”的权衡。</p>
+      <p><strong>观察方法：</strong>用 <code>AnonHugePages</code> 确认实际用了多少匿名大页，再结合 <code>Rss</code> 和本步次缺页次数（<code>action_minor</code>）分析写入成本。</p>
     </div>
   </details>`;
 }
@@ -423,7 +424,8 @@ export function renderCowContextBadges(sample, cowInfo = null) {
     write_quarter: 'fork 前 · 父写入 1/4',
     write_all: 'fork 前 · 父已写满',
     fork_shared: '刚 fork · 父子均未改写',
-    child_write: cowInfo?.written_pages === 0 ? 'fork 后 · 子进程未改写（零改写对照）' : `fork 后 · 子进程改写 ${cowInfo?.fraction || '1/4'}`,
+    child_write: cowInfo?.written_pages === 0 ? 'fork 后 · 子进程未改写（零改写对照）'
+      : cowInfo?.fraction === '1' ? 'fork 后 · 子进程全部改写' : `fork 后 · 子进程改写 ${cowInfo?.fraction || '1/4'}`,
     child_write_quarter: 'fork 后 · 子进程改写 1/4'
   };
   const stage = stageMap[sample.phase] || sample.phase;

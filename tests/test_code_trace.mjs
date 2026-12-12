@@ -80,6 +80,9 @@ test('cow 源码追踪：区分父/子视角与零改写对照分支', () => {
   });
   assert.match(tZero.lines[8].code, /改写比例为 0/);
   assert.match(tZero.lines[10].note, /父进程（未改写）/);
+  const childZero = buildCodeTrace('cow', 'child_write', { fraction: '0', role: 'child' });
+  assert.match(childZero.lines[10].note, /子进程（未改写）/);
+  assert.doesNotMatch(childZero.caption, /改写完毕/);
 });
 
 test('thp 源码追踪：体现预留对齐两步与 sparse/full 写入步长', () => {

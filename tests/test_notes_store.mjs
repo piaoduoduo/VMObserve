@@ -17,6 +17,17 @@ test('3.3 saved notes reopen the selected policy, repeat and step in either run 
     assert.throws(() => noteReplayPosition(cases, {...evidence, case_index: (index + 2) % 4}), /找不到/);
   }
 });
+
+test('3.3 note links preserve the sampled page including page zero; old notes still open', () => {
+  const cases = [{id: 'demand512-1', suite: 'demand512', parameters: {repeat: 1}}];
+  const evidence = {topic:'group3', selected_record:'example--archive', case_ids:['demand512-1'], step_index:2};
+  for (const page_index of [0, 32768]) {
+    const target = noteReplayPosition(cases, {...evidence, page_index});
+    assert.equal(target.get('page'), String(page_index));
+  }
+  assert.equal(noteReplayPosition(cases, evidence).has('page'), false);
+});
+
 class Storage {
   data = new Map(); failAfter = Infinity;
   get length() { return this.data.size; }

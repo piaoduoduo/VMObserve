@@ -172,18 +172,37 @@ function heapChange(data, phase) {
     : `堆顶从 ${ptr(previous)} 移到 ${ptr(current)}，${bytes > 0n ? '升高' : '降低'}了 ${kib(Math.abs(Number(bytes)) / 1024)}。`;
 }
 
+function allocationNote(action) {
+  return ({
+    new_brk_range: '本步捕获到 brk 扩堆调用',
+    extended_heap: 'brk 扩堆，块的开头在原堆里，尾部落在新空间',
+    new_mmap_range: '本步捕获到新的匿名 mmap 调用',
+    no_memory_syscall: '本步未触发新的 brk/mmap 调用（复用已有映射空间）'
+  })[action.allocation_source] || '请结合本步的指针和系统调用核对来源';
+}
+
+function releaseResult(data) {
+  const before = data.samples[3], after = data.samples[4];
+  const calls = data.actions[3].events.filter(e => e.success);
+  const unmapped = calls.filter(e => e.name === 'munmap').length;
+  const shrank = calls.some(e => e.name === 'brk') && hex(after.program_break) < hex(before.program_break);
+  const changes = [];
+  if (shrank) changes.push('brk 使堆顶回缩');
+  if (unmapped) changes.push(`成功调用 ${unmapped} 次 munmap`);
+  const kept = [], gone = [];
+  after.blocks.forEach((b, i) => (b.mapping ? kept : gone).push(`p${i + 1}`));
+  const observation = [
+    kept.length && `${kept.join('、')} 的旧地址仍在映射中`,
+    gone.length && `${gone.join('、')} 的旧地址已无映射`
+  ].filter(Boolean).join('，');
+  return {method: changes.join('，'), observation};
+}
 function explanation(data, phase, join) {
   const sample = data.samples[phase];
   if (phase === 0) return 'Linux 按地址范围（VMA）记录进程可访问的每一段内存。打开 maps，每行开头的两个十六进制数就是这段的起点和终点。接下来用 malloc 返回的指针去核对它落在哪一行。';
   if (phase === 4) {
-    const covered = sample.blocks.flatMap((b, i) => b.mapping ? [`p${i + 1}`] : []);
-    const gone = sample.blocks.flatMap((b, i) => !b.mapping ? [`p${i + 1}`] : []);
-    const removed = data.actions[3].events.filter(e => e.name === 'munmap' && e.success).length;
-    const heapKept = sample.blocks.some(b => b.mapping?.pathname === '[heap]');
-    const why = gone.length && heapKept
-      ? `原因在于回收路径不同：${gone.join('、')} 是通过 mmap 单独申请的大块，free 时 glibc 直接调 munmap 还给内核；${covered.join('、')} 来自堆区 [heap]，free 只还给 glibc 空闲链表留待复用，堆映射并未撤销。`
-      : '';
-    return `free 把三个块交还给分配器，程序从此不能再读写它们。系统调用记录里有 ${removed} 次成功的 munmap。拿三个旧地址再查 maps，${covered.length ? `还能找到 ${covered.join('、')} 所在的区间` : '三个地址都已查不到'}。${why}`;
+    const {method, observation} = releaseResult(data);
+    return `free 把三个块还给分配器，之后不能再读写这些地址。${method ? `这一步${method}。` : ''}再查映射表，${observation}。`;
   }
   if (join && phase === 3) return `第二次和第三次 malloc 各拿到一个独立的块。两次 mmap 返回的都是可读写的私有匿名区间（rw-p），第 ${join.low} 次的终点正好接上第 ${join.high} 次的起点，中间没有空隙。再看申请后的 smaps，两根指针落在同一行，说明 Linux 把相邻且属性一致的匿名区域合并成了一段映射。`;
   const action = data.actions[phase - 1];
@@ -202,18 +221,19 @@ function explanation(data, phase, join) {
     }
   }
   let brkNote = '分配器用 brk 抬高堆顶，再从这片 [heap] 空间里切出程序要求的大小。';
-  if (source === 'new_brk_range') {
-    const brkCall = (action.events || []).find(e => e.name === 'brk');
+  if (source === 'new_brk_range' || source === 'extended_heap') {
+    const brkCall = action.events.find(e => e.line === action.source_line);
     const prevBrk = data.samples[phase - 1]?.program_break;
     const currBrk = sample.program_break;
     const callText = brkCall ? `（L${brkCall.line}：${brkCall.text.replace(/\s+/g, ' ').trim()}）` : '';
-    const moveText = prevBrk && currBrk && prevBrk !== currBrk ? `，堆顶从 ${ptr(prevBrk)} 推高到 ${ptr(currBrk)}` : '';
-    brkNote = `仅看指针落在 [heap] 只能说明“这块在堆里”；要确定这次 malloc 扩大了堆，必须对照这一步的 brk 系统调用记录${callText}${moveText}。点下方「找 brk、mmap 和 munmap」可核对这一行，堆一次扩出的空间会留给后续小块复用。`;
+    const moveText = prevBrk && currBrk && prevBrk !== currBrk ? `从 ${ptr(prevBrk)} 升到 ${ptr(currBrk)}` : '升高';
+    brkNote = `本步的 brk 调用${callText}使堆顶${moveText}。点下方「找 brk、mmap 和 munmap」可以核对原文。`;
   }
   return ({
     new_brk_range: brkNote,
+    extended_heap: '这次申请先用上了堆里剩余的空间，还不够，分配器又扩大了堆。' + brkNote,
     new_mmap_range: mmapNote,
-    no_memory_syscall: '分配器直接从已有堆空间切出了这一块，此次调用期间没有触发新的 brk 或 mmap 系统调用（虽然指针也落在 [heap]，但并未扩大堆）。'
+    no_memory_syscall: '这一步没有新的内存管理系统调用，分配器直接使用了已有的空间。'
   })[source] || '用返回指针能查出它所在的区间。现有系统调用记录没有指明分配器取得这块空间的方式。';
 }
 
@@ -308,9 +328,9 @@ function attachRssExercise(sample, regions) {
 const STEP_PROMPTS = [
   ['还没调任何 malloc 前，进程的堆顶停在哪里？', '点开下方深色 C 源码条确认起点，先记下堆顶地址，方便后面对照堆有没有变化。'],
   ['只申请 1 KiB 内存，返回指针会落在 [heap] 还是独立匿名映射？', '点下方指针 p1 看它落进哪一行，再结合系统调用原文核对是否触发了 brk。'],
-  ['接着申请 256 KiB，分配器会继续用 [heap]，还是改调 mmap？', '对比上一步的映射图和系统调用记录，看高地址一侧有没有出现新的匿名映射。'],
-  ['再申请 1 MiB 后，Linux 会单列一行，还是把相邻的匿名映射合并？', '分别点 p2 和 p3 核对它们落在哪一段映射，再按映射段去重核对 RSS 算式。'],
-  ['三块全部 free 以后，它们对应的映射区间会一起从进程里消失吗？', '用旧地址逐一查这一步的映射表，对照系统调用里的 munmap 记录。'],
+  ['接着申请 256 KiB，分配器会继续用堆，还是改调 mmap？', '先看 p2 落在哪段，再看这一步的系统调用和堆顶变化。'],
+  ['申请 1 MiB 后，p2 和 p3 在同一段映射里吗？', '分别点 p2 和 p3，再按不同的映射段计算 RSS。'],
+  ['三块全部 free 以后，它们对应的映射区间会一起消失吗？', '用旧地址查映射表，再看系统调用和堆顶有没有变化。'],
   ['重新运行一次，三个指针地址会随 ASLR 变化——怎样核对新结果的归属与 RSS？', '对照下方基于本轮实测整理的三条结论，再按“起点 ≤ 指针 < 终点”核对新记录。']
 ];
 
@@ -325,13 +345,7 @@ function sequenceStepTakeaway(data, phase, join, sample, related) {
     const action = data.actions?.[phase - 1];
     const block = sample.blocks?.[phase - 1];
     const target = block?.mapping ? regionName(block.mapping) : '未查到覆盖映射';
-    const srcText = action?.allocation_source === 'new_brk_range'
-      ? '本步捕获到 brk 扩堆调用'
-      : action?.allocation_source === 'new_mmap_range'
-        ? '本步捕获到新的匿名 mmap 调用'
-        : action?.allocation_source === 'no_memory_syscall'
-          ? '本步未触发新的 brk/mmap 调用（复用已有映射空间）'
-          : '请结合下方系统调用原文核对来源';
+    const srcText = allocationNote(action);
     const nextHook = phase === 1
       ? '下一步先猜：申请 256 KiB 时，分配器会继续使用堆吗？'
       : '下一步先猜：加上第三次申请，三个块会落在几段映射里？';
@@ -350,21 +364,16 @@ function sequenceStepTakeaway(data, phase, join, sample, related) {
     );
   }
   if (phase === 4) {
-    const kept = sample.blocks.flatMap((b, i) => b.mapping ? [`p${i + 1}`] : []);
-    const gone = sample.blocks.flatMap((b, i) => !b.mapping ? [`p${i + 1}`] : []);
-    const removed = (data.actions?.[3]?.events || []).filter(e => e.name === 'munmap' && e.success).length;
-    const parts = [];
-    if (kept.length) parts.push(`${kept.join('、')} 的旧地址仍在映射中`);
-    if (gone.length) parts.push(`${gone.join('、')} 的旧地址已无映射`);
+    const {method, observation} = releaseResult(data);
     return renderStepTakeaway(
-      `本轮 free 期间记录到 ${removed} 次成功的 munmap；${parts.join('，') || '已完成释放后核对'}。`,
+      `${method ? method + '。' : ''}${observation}。`,
       '下一步先想：怎样用这些映射算出三块内存的驻留量？'
     );
   }
   const peak = data?.samples?.[3];
   const peakRegions = peak ? groupBlocksIntoRegions(peak) : [];
   const summary = peak
-    ? `每次运行地址都会变化（ASLR），分配策略也可能随分配器阈值而异；核对时需以本轮指针、系统调用和 smaps 为准，并对相关 VMA 去重算 RSS（本轮第三次申请为 ${sequenceRssEquation(peak, peakRegions)}）。`
+    ? `每次运行的地址和映射分组都可能变化。本轮第三次申请后的 RSS 为 ${sequenceRssEquation(peak, peakRegions)}。换一轮记录，仍然按映射段去重。`
     : '重新运行地址会变化，请以当次实测的指针、系统调用和 smaps 为准。';
   return renderStepTakeaway(summary, '点下方按钮进入 3.3 按需调页，观察申请 512 MiB 后物理页何时真正分配。');
 }
@@ -394,7 +403,8 @@ function sequenceStepReadings(data, phase, sample, related, join) {
   let virtualDelta = phase === 0 ? '尚未调用 malloc' : (virtualKib === null ? '本步映射大小未记录' : '与上步相同');
   if (virtualDiff !== null) {
     if (phase === 4) {
-      virtualDelta = virtualDiff < 0 ? `较上步 −${kib(Math.abs(virtualDiff))} ↓（munmap 归还大块）` : '与释放前相同';
+      virtualDelta = virtualDiff === 0 ? '与释放前相同'
+        : `较上步 ${virtualDiff < 0 ? '−' : '+'}${kib(Math.abs(virtualDiff))} ${virtualDiff < 0 ? '↓' : '↑'}`;
     } else if (virtualDiff > 0) {
       virtualDelta = join ? `较上步 +${kib(virtualDiff)} ↑（与上一段合并）` : `较上步 +${kib(virtualDiff)} ↑`;
     } else if (virtualDiff < 0) {
@@ -411,11 +421,11 @@ function sequenceStepReadings(data, phase, sample, related, join) {
   if (join) {
     vmaDelta = `虽新调 mmap，因相邻合并段数未增（共 ${vmaCount} 段）`;
   } else if (vmaDiff > 0) {
-    vmaDelta = `较上步 +${vmaDiff} 段 ↑（新增映射）`;
+    vmaDelta = `较上步 +${vmaDiff} 段 ↑（新涉及的映射）`;
   } else if (vmaDiff < 0) {
-    vmaDelta = `较上步 −${Math.abs(vmaDiff)} 段 ↓（匿名大块已撤）`;
+    vmaDelta = `较上步 −${Math.abs(vmaDiff)} 段 ↓`;
   } else if (phase > 0 && data.actions?.[phase - 1]?.allocation_source === 'no_memory_syscall') {
-    vmaDelta = '未扩堆（复用已有堆映射）';
+    vmaDelta = '复用已有映射';
   }
 
   return [
@@ -563,7 +573,7 @@ function addressTrial(c) {
 
 function conclusionTakeaways(data) {
   if (!data?.samples?.[3] || !data?.samples?.[4]) return '';
-  const peak = data.samples[3], freed = data.samples[4];
+  const peak = data.samples[3];
   const inHeap = peak.blocks.flatMap((b, i) => b.mapping?.pathname === '[heap]' ? [`p${i + 1}`] : []);
   const byRange = new Map();
   peak.blocks.forEach((b, i) => {
@@ -572,23 +582,22 @@ function conclusionTakeaways(data) {
     byRange.set(key, [...(byRange.get(key) || []), `p${i + 1}`]);
   });
   const shared = [...byRange.values()].filter(list => list.length > 1);
-  const kept = freed.blocks.flatMap((b, i) => b.mapping ? [`p${i + 1}`] : []);
-  const gone = freed.blocks.flatMap((b, i) => !b.mapping ? [`p${i + 1}`] : []);
   const related = groupBlocksIntoRegions(peak);
+  const {method, observation} = releaseResult(data);
   const brkSteps = peak.blocks.flatMap((b, i) => {
     if (b.mapping?.pathname !== '[heap]') return [];
     const act = data.actions?.[i];
-    if (act?.allocation_source !== 'new_brk_range') return [];
-    const ev = (act.events || []).find(e => e.name === 'brk');
+    if (!['new_brk_range', 'extended_heap'].includes(act?.allocation_source)) return [];
+    const ev = act.events.find(e => e.line === act.source_line);
     return [ev ? `p${i + 1} 对应第 ${i + 2} 步 <code>L${ev.line} ${esc(ev.text.replace(/\s+/g, ' ').trim())}</code>` : `p${i + 1}（第 ${i + 2} 步）有新增 brk`];
   });
   const heapDesc = inHeap.length
-    ? `${inHeap.join('、')} 落在末列标着 <code>[heap]</code> 的映射行中，证明它位于堆区；${brkSteps.length ? `再核对本步系统调用记录（${brkSteps.join('；')}），确认是那次 <code>malloc</code> 扩大了堆` : '不过对应步骤未抓到新增 <code>brk</code> 扩堆调用（复用了已有堆空间）'}`
+    ? `${inHeap.join('、')} 落在标有 <code>[heap]</code> 的行。${brkSteps.length ? `扩堆记录见 ${brkSteps.join('，')}` : '本轮没有确认这些块触发了扩堆'}`
     : '本轮未观测到落在 <code>[heap]</code> 的块';
   return `<div class="conclusion-summary"><h3>本次实测的三条核心结论</h3><ol>
     <li><strong>谁落在堆里、是否扩堆：</strong>${heapDesc}。</li>
-    <li><strong>几段映射与去重 RSS：</strong>3 个块共涉及 <strong>${peak.related_vma_count} 段映射</strong>${shared.length ? `（${shared.map(g => g.join('、')).join('；')} 区间起止完全相同、共处一段）` : ''}；按映射段只加一次，合计物理驻留为 <strong>${esc(sequenceRssEquation(peak, related))}</strong>。</li>
-    <li><strong>全部释放之后：</strong>${kept.length ? `${kept.join('、')} 所在区间仍保留（堆内存留给分配器复用）` : '无保留区间'}${gone.length ? `；${gone.join('、')} 的匿名映射已被 <code>munmap</code> 撤销` : ''}。</li>
+    <li><strong>几段映射与去重 RSS：</strong>3 个块共涉及 <strong>${peak.related_vma_count} 段映射</strong>${shared.length ? `（${shared.map(g => g.join('、')).join('；')} 对应同一行映射）` : ''}；按映射段只加一次，合计物理驻留为 <strong>${esc(sequenceRssEquation(peak, related))}</strong>。</li>
+    <li><strong>全部释放之后：</strong>${esc(method ? method + '。' : '')}${esc(observation)}。</li>
   </ol></div>`;
 }
 
@@ -639,18 +648,21 @@ export function renderSequence() {
   const exerciseHtml = regions.length ? renderRssExercise(sample, regions) : '';
   const trace = buildCodeTrace('sequence', state.phase, { allocations: data?.allocations });
   const codePanel = renderCodeTracePanel(trace);
-  const seqJoin = state.phase === 3 && data ? joinEvidence(data) : null;
-  const seqSyncWatch = [
-    '记录初始堆顶位置作为对比基线',
-    '堆区 [heap] 或首块物理 RSS 是否涨了',
-    '新增一块独立匿名 mmap 虚拟区间',
-    seqJoin ? '两次 mmap 首尾合并进同一段，但 RSS 只算一次' : '对比三块各自涉及的映射与 RSS 算式',
-    '大块已被 munmap 撤掉，小块还留在堆里',
-    'ASLR 下每次地址不同，但映射归属与去重规则不变'
-  ][state.phase] || '';
+  let seqSyncWatch = '记录初始堆顶位置作为对比基线';
+  if (sample && state.phase === 4) {
+    const {method, observation} = releaseResult(data);
+    seqSyncWatch = method || observation;
+  } else if (sample && state.phase > 0) {
+    seqSyncWatch = state.phase === 3 && joinEvidence(data)
+      ? '两次 mmap 首尾相接，合并后的映射只计一次 RSS'
+      : allocationNote(data.actions[state.phase - 1]);
+  }
   const syncBanner = renderActionSyncBanner(trace, seqSyncWatch, state.phase > 0 && state.phase < 5);
-  if (state.phase === 5) {
-    step = renderComparison(c, data ? comparisonReadings(data) : unavailableReading(c, cases), codePanel);
+  if (state.phase === 5 && !data) {
+    step = `<section class="seq-panel" id="sequence-result"><h2>整理结论</h2>
+      ${unavailableReading(c, cases)}${stepControls(5, 6)}</section>`;
+  } else if (state.phase === 5) {
+    step = renderComparison(c, comparisonReadings(data), codePanel);
   } else if (data) {
     step = renderObservation(c, state.phase, exerciseHtml, codePanel, syncBanner);
   } else {
@@ -661,7 +673,7 @@ export function renderSequence() {
   content.innerHTML = `<section class="malloc-lesson seq-reading sequence-tutorial">
     <header class="focus-intro"><small class="question-kicker">实验 3.2 · 虚拟地址与映射合并</small>
       <h1>连续三次 malloc，内存去了哪里？</h1>
-      <p>程序一口气依次申请 1 KiB、256 KiB 和 1 MiB，再全部释放。跟着步骤点下去，随时点开折叠 C 源码对照，看 Linux 怎么给三块内存“分地盘”又怎么合并！</p>
+      <p>依次申请 1 KiB、256 KiB 和 1 MiB，再全部释放。点一个指针，看它落在 maps 的哪一行，再查系统调用，找出这块内存的来历。</p>
       ${renderOriginalLabBrief('sequence')}
       ${state.phase === 0 ? `<h2>实验目标</h2><ol class="sequence-questions">${GOALS.map(q => `<li>${q}</li>`).join('')}</ol>` : ''}</header>
     ${stepNavigation(titles, state.phase)}

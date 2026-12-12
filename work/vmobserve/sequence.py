@@ -71,6 +71,7 @@ def attach_mappings(samples, mappings, addresses, sizes):
 def describe_allocations(actions, samples, addresses, sizes):
     for i, action in enumerate(actions[:3]):
         start, end = int(addresses[i], 16), int(addresses[i], 16) + sizes[i]
+        action.pop("source_line", None)
         action.update(requested_bytes=sizes[i], returned_address=addresses[i], allocation_source="unresolved")
         for event in action["events"]:
             if not event["success"]:
@@ -82,8 +83,14 @@ def describe_allocations(actions, samples, addresses, sizes):
                     action.update(allocation_source="new_mmap_range", source_line=event["line"])
             elif event["name"] == "brk" and event["result"].startswith("0x"):
                 old = int(samples[i]["program_break"], 16)
-                if old <= start and end <= int(event["result"], 16):
+                top = int(event["result"], 16)
+                if old <= start and end <= top:
                     action.update(allocation_source="new_brk_range", source_line=event["line"])
+                elif start < old < end <= top:
+                    # malloc can extend a free block at the top of the existing heap.
+                    mapping = samples[i + 1]["blocks"][i]["mapping"]
+                    if mapping and mapping["pathname"] == "[heap]":
+                        action.update(allocation_source="extended_heap", source_line=event["line"])
         if not action["events"]:
             action["allocation_source"] = "no_memory_syscall"
 

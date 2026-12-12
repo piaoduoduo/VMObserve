@@ -1,4 +1,4 @@
-import { state, esc, demandPair, download } from './ui.js';
+import { state, esc, kib, demandPair, download } from './ui.js';
 import { viewCases } from './curriculum.js';
 import { createNotesStore, noteFields } from './notes-store.js';
 import { renderNoteLibrary } from './notes-library.js';
@@ -35,8 +35,9 @@ function snapshot(item) {
     selected = samples[state.phase] ? [samples[state.phase]] : [];
     stage = 'sample';
   } else if (item.suite === 'stack') {
-    selected = state.phase === 0 ? samples.slice(0, 1) : state.phase === 1 ? samples.slice(-1) : [];
-    stage = state.phase === 2 ? 'outcome' : 'sample';
+    const atOutcome = item.data?.outcome && state.phase === (samples.length > 1 ? 2 : 1);
+    stage = atOutcome ? 'outcome' : 'sample';
+    selected = state.phase === 0 ? samples.slice(0, 1) : samples.slice(-1);
   } else if (item.suite === 'thp') {
     selected = state.phase === 1 ? samples.filter(sample => sample.phase === 'untouched')
       : state.phase === 2 ? samples.filter(sample => sample.phase === 'after_write') : [];
@@ -115,12 +116,19 @@ export function renderReplayNotes() {
   const binding = context();
   if (!binding || state.tab === 'evidence') return;
   const draft = store.getDraft(binding);
+  // Changing the tracked page keeps the draft mounted. Take its position when saving.
+  const currentEvidence = () => document.querySelector('#demand-page-tracker')
+    ? {...binding, replay_url: location.href, page_index: state.trackedPage} : binding;
+  const stack = binding.cases.find(item => item.stage === 'outcome' && item.suite === 'stack');
+  const stackSummary = stack ? `栈上限 ${kib(stack.parameters.limit_kib)} · 最后采到第 ${stack.samples[0]?.count ?? '—'} 层 · ${
+    stack.outcome.signal ? '终止信号 ' + stack.outcome.signal : '退出码 ' + stack.outcome.exit_code}` : '';
   const focusReport = binding.cases.some(item => ['sequence', 'demand512'].includes(item.suite));
   const prior = reportChoices(binding);
   document.querySelector('#content').insertAdjacentHTML('beforeend',
     '<details class="replay-notes" id="replay-notes"><summary>记录本步的预测、观测与解释</summary>' +
     '<p class="detail-copy">当前案例 ' + esc(binding.case_ids.join('、')) + ' · 第 ' +
-    (binding.step_index + 1) + ' 步。笔记只存在你当前浏览器里，不会上传到任何服务器；换电脑时点「导出全部笔记」就能带走。</p>' +
+    (binding.step_index + 1) + ' 步。笔记保存在当前浏览器里，换电脑前可导出。</p>' +
+    (stackSummary ? '<p class="detail-copy"><strong>' + esc(stackSummary) + '</strong></p>' : '') +
     fields.map((field, i) => '<label>' + ['我的预测', '我在原文中看到的结果', '解释与下一次复验'][i] +
       '<textarea data-note-field="' + field + '" rows="3" maxlength="100000">' + esc(draft[field]) + '</textarea></label>').join('') +
     '<div class="actions"><button data-note-action="save" class="primary">保存这一步的笔记</button>' +
@@ -141,7 +149,7 @@ export function renderReplayNotes() {
   const capture = () => Object.fromEntries(fields.map(field => [field,
     panel.querySelector('[data-note-field="' + field + '"]').value]));
   const persist = () => {
-    try { store.saveDraft(binding, capture()); status('本步草稿已保存。'); return true; }
+    try { store.saveDraft(currentEvidence(), capture()); status('本步草稿已保存。'); return true; }
     catch { status('浏览器暂时无法保存，请用“导出全部笔记”保留当前草稿。'); return false; }
   };
   const library = () => renderNoteLibrary(panel.querySelector('.note-library'), binding, store, record => {
@@ -170,17 +178,17 @@ export function renderReplayNotes() {
     }
     try {
       if (action === 'save') {
-        store.saveRecord(binding, capture(), crypto.randomUUID());
+        store.saveRecord(currentEvidence(), capture(), crypto.randomUUID());
         status('已保存独立笔记，并绑定当前案例与回放位置。');
         library();
       } else if (action === 'report') {
         const index = panel.querySelector('.prior-note')?.value || '';
         const entries = index === '' ? [] : [prior[Number(index)]];
-        entries.push({...capture(), evidence: binding});
+        entries.push({...capture(), evidence: currentEvidence()});
         download(learningReport(entries, {verification}), 'vmobserve-learning-report.html', 'text/html');
         status('已生成实验报告，包含回答、实测值和原文路径。');
       } else if (action === 'export') {
-        const archive = store.exportArchive(binding, capture());
+        const archive = store.exportArchive(currentEvidence(), capture());
         download(archive, 'vmobserve-replay-notes.json');
         status(archive.saved_records_available ? '已导出全部已保存笔记、各步草稿和当前草稿。'
           : '已导出当前可用草稿。浏览器存储不可用，文件中未包含历史笔记。');

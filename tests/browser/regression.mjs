@@ -173,7 +173,20 @@ try {
     assert.match(await panel.innerText(), /malloc/);
     assert.equal(await page.locator('#toggle-runs').isVisible(), true);
     assert.equal(await page.locator('#export').isVisible(), true);
-    return {screenshot: await screenshot('01-sequence-source')};
+    const source = await screenshot('01-sequence-source');
+    await open('/?verification=1#run=example--20261118T013159.221864Z&topic=group3&case=5&step=2');
+    const notes = page.locator('#replay-notes');
+    await page.getByRole('button', {name: /记下实验结果/}).click();
+    assert.equal(await notes.evaluate(node => node.open), true);
+    assert.match(await notes.locator(':scope > .detail-copy').first().innerText(), /stack-overflow-512-1 · 第 3 步/);
+    assert.match(await notes.innerText(), /栈上限 512 KiB.*第 48 层.*终止信号 11/);
+    await notes.locator('[data-note-field="observation"]').fill(marker + ' stack status');
+    await notes.locator('[data-note-action="save"]').click();
+    await notes.locator('.note-status').filter({hasText: '已保存独立笔记'}).waitFor();
+    await page.reload();
+    await page.locator('[data-open-notes]').click();
+    assert.equal(await notes.locator('[data-note-field="observation"]').inputValue(), marker + ' stack status');
+    return {screenshot: source, stack_outcome_note: true};
   });
   await check(plan[3], async () => {
     await open(demandPath);
@@ -184,13 +197,11 @@ try {
     await page.locator('.replay-comparison > summary').click();
     const comparison = await page.locator('.comparison-run').inputValue();
     const current = await tracker.locator('[aria-pressed="true"]').getAttribute('data-track-page');
-    // Select a different observed button, through the browser's native click pipeline.
-    const picks = tracker.locator('[data-track-page]');
-    for (let i = 0; i < await picks.count(); i++) {
-      if (await picks.nth(i).getAttribute('data-track-page') !== current) { await picks.nth(i).click(); break; }
-    }
+    await tracker.locator('[data-track-page="32768"]').click();
     const after = await tracker.locator('[aria-pressed="true"]').getAttribute('data-track-page');
     assert.notEqual(after, current);
+    assert.equal(after, '32768');
+    assert.equal(new URLSearchParams(new URL(page.url()).hash.slice(1)).get('page'), after);
     assert.equal(await page.locator('[data-note-field="prediction"]').inputValue(), marker + ' Agent UI verification');
     assert.equal(await page.locator('.replay-comparison').evaluate(node => node.open), true);
     assert.equal(await page.locator('.comparison-run').inputValue(), comparison);
@@ -199,6 +210,8 @@ try {
     await page.locator('[data-note-action="save"]').click();
     await page.locator('.note-status').filter({hasText: '已保存独立笔记'}).waitFor();
     await page.reload();
+    await tracker.waitFor();
+    assert.equal(await tracker.locator('[aria-pressed="true"]').getAttribute('data-track-page'), after);
     await page.locator('#replay-notes > summary').click();
     assert.equal(await page.locator('[data-note-field="prediction"]').inputValue(), marker + ' Agent UI verification');
     return {page_before: current, page_after: after, note_survived_reload: true, screenshot: await screenshot('02-tracker-notes')};
@@ -212,7 +225,11 @@ try {
     }
     await row.click();
     await page.waitForFunction(id => new URLSearchParams(location.hash.slice(1)).get('run') === id, other);
-    await open(demandPath);
+    await page.locator('#replay-notes > summary').click();
+    await page.locator('.note-library > summary').click();
+    await page.locator('.note-card').filter({hasText: marker + ' Agent UI verification'}).locator('[data-note-replay]').click();
+    await page.locator('[data-track-page="32768"][aria-pressed="true"]').waitFor();
+    assert.equal(new URLSearchParams(new URL(page.url()).hash.slice(1)).get('run'), demandId);
     await page.locator('#replay-notes > summary').click();
     assert.equal(await page.locator('[data-note-field="prediction"]').inputValue(), marker + ' Agent UI verification');
     await page.setViewportSize({width: 390, height: 844});
@@ -227,7 +244,15 @@ try {
     const archive = JSON.parse(bytes);
     assert.equal(archive.schema_version, 'vmobserve.replay-notes/v1');
     assert.equal(archive.answer_origin, 'ui_verification');
-    assert(archive.records.some(record => record.prediction.includes(marker) && record.assessment === 'not_graded'));
+    const demand = archive.records.find(r => r.prediction.includes(marker));
+    assert.equal(demand.assessment, 'not_graded');
+    assert.equal(demand.evidence.page_index, 32768);
+    assert.equal(new URLSearchParams(new URL(demand.evidence.replay_url).hash.slice(1)).get('page'), '32768');
+    const stack = archive.records.find(r => r.observation === marker + ' stack status');
+    assert.equal(stack.evidence.cases[0].stage, 'outcome');
+    assert.equal(stack.evidence.cases[0].outcome.signal, 11);
+    assert.equal(stack.evidence.cases[0].samples[0].count, 48);
+    assert.deepEqual(stack.evidence.case_ids, ['stack-overflow-512-1']);
     await download('vmobserve-learning-report', 'vmobserve-learning-report.html',
       () => page.locator('[data-note-action="report"]').click(), data => data.toString().includes(marker));
     return {download_count: 2, screenshot: await screenshot('04-replay-exported')};

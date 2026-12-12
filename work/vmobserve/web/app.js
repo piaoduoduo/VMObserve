@@ -180,7 +180,8 @@ function linkedPosition() {
     id: hash.get('run'),
     tab: hash.get('topic'),
     selected: index('case', 0),
-    phase: index('step', null)
+    phase: index('step', null),
+    page: index('page', null)
   };
 }
 
@@ -189,6 +190,7 @@ function savePosition() {
   const hash = new URLSearchParams({ run: state.id, topic: state.tab });
   if (state.selected) hash.set('case', state.selected);
   if ($('#phase, [data-course-step], [data-sequence-step]')) hash.set('step', state.phase);
+  if ($('#demand-page-tracker') && state.trackedPage !== null) hash.set('page', state.trackedPage);
   const next = '#' + hash;
   if (location.hash !== next) window.history.replaceState(null, '', next);
 }
@@ -233,6 +235,7 @@ async function select(id, follow = false, pos = {}) {
   state.report = null;
   state.selected = pos.selected ?? 0;
   state.phase = pos.phase ?? 0;
+  state.trackedPage = pos.page ?? null;
   error('');
   history();
   setDrawer(false);
@@ -431,6 +434,15 @@ const runModes = {
 $('#content').addEventListener('click', e => {
   const b = e.target.closest('button');
   if (!b) return;
+  if (b.dataset.trackPage !== undefined) return savePosition();
+  if (b.hasAttribute('data-open-notes')) {
+    const panel = $('#replay-notes');
+    panel.open = true;
+    const field = panel.querySelector('[data-note-field="observation"]');
+    field.focus({preventScroll: true});
+    field.scrollIntoView({block: 'center'});
+    return;
+  }
   if (b.dataset.lessonRun) return runLessonTrial(b);
   if (b.dataset.condition !== undefined) {
     const resetStep = Boolean(b.dataset.resetStep);
@@ -899,6 +911,7 @@ try {
       ensureReplayChrome();
       await select(entry.run.id, true, {...linkedPosition(), ...(originalPs ? {phase: 5} : {})});
       if (originalPs && $('#original-demand')) {
+        $('#original-demand').closest('.original-brief-fold').open = true;
         $('#original-demand').open = true;
         $('#original-demand').scrollIntoView({block: 'center'});
       }

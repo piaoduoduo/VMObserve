@@ -27,6 +27,10 @@ async page => {
       if (mode === 'recheck') await page.locator('#thp-recipe').selectOption('advice-sparse');
       const practice = page.locator('.lesson-practice');
       const button = practice.locator('[data-lesson-run]');
+      if (mode === 'demand512' || mode === 'stack') {
+        if (await button.isVisible()) throw new Error('重新采集应默认折叠');
+        await page.locator('.memory-retry > summary').click();
+      }
       const start = requests.length;
       await button.click();
       await practice.getByRole('status').getByText(busy, {exact: true}).waitFor({timeout: 5000});

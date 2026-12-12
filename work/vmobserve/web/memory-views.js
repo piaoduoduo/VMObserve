@@ -15,10 +15,16 @@ function renderTHP() {
   const step = state.phase;
   const phase = step === 1 ? 'untouched' : 'after_write';
   const conditions = sides.map(c => c?.data?.condition);
-  const samples = sides.map(c => c?.data?.samples.find(s => s.phase === phase));
+  const samples = sides.map(c => c?.data?.samples?.find(s => s.phase === phase));
   const values = sides.map(c => c?.data?.value_check);
   const context = { caseRecord: sides[0], peerCaseRecord: sides[1], findings: state.report.diagnosis?.findings };
   const readings = step === 0 ? conditions : step === 3 ? values : samples;
+  const condition = conditions.find(Boolean);
+  const available = readings.findIndex(Boolean);
+  const missing = readings.findIndex(v => !v);
+  const incomplete = missing !== -1;
+  const missingNote = available === -1 ? '本步没有采到数据。'
+    : `本步只有“${labels[available]}”组的读数，缺少“${labels[missing]}”组，暂时无法比较。`;
   const describe = (records, f) => records.map((v, i) => labels[i] + (v ? f(v) : '：未采到')).join('；') + '。';
   const bytesLabel = n => n == null ? '—' : kib(n / 1024);
   const rows = labels.map((name, i) => {
@@ -46,10 +52,10 @@ function renderTHP() {
       `看下方两个 RSS 与前两列：` + describe(samples, s => `组 RSS ${kib(s.rss_kib)}（匿名大页 ${kib(s.huge_kib)}）`) +
       (samples[0]?.rss_kib > 0 && samples[1]?.rss_kib > samples[0].rss_kib ? `${labels[1]}组是${labels[0]}组的 ${Number((samples[1].rss_kib / samples[0].rss_kib).toFixed(2))} 倍。` : ''));
     headers = ['组别', '驻留 RSS', '其中匿名大页', '写入时次缺页'];
-    if (samples.every(Boolean) && !resolveDiagnosisGuard(context).caseBlocked) {
+    if (samples.every(s => Number.isFinite(s?.rss_kib)) && !resolveDiagnosisGuard(context).caseBlocked) {
       const pageKib = Math.round((conditions[0]?.page_bytes || 4096) / 1024);
       const hugeKib = Math.round((conditions[1]?.huge_bytes || 2097152) / 1024);
-      const r0 = samples[0].rss_kib || 0, r1 = samples[1].rss_kib || 0;
+      const r0 = samples[0].rss_kib, r1 = samples[1].rss_kib;
       const f0 = samples[0].action_minor, f1 = samples[1].action_minor;
       const maxR = Math.max(1, r0, r1);
       const ratio = r0 > 0 && r1 > 0 ? Number((r1 / r0).toFixed(2)) : null;
@@ -80,10 +86,18 @@ function renderTHP() {
         </div>`;
     }
   } else {
-    explanation = stepExplanation('程序沿同样的步长把刚才写过的字节逐个读回来求和，核对内容是否一致。',
-      '不论底层用 4 KiB 小页还是 2 MiB 大页，程序读写虚拟地址看到的逻辑完全一样（透明大页对程序逻辑本身是“透明”的）。',
-      describe(values, v => `读回求和为 ${v.sum}，与预期写入次数${v.ok ? '完全一致' : '有偏差'}`));
+    explanation = stepExplanation('程序按写入时的步长读回每个写过的位置，把读到的字节相加。',
+      '页的大小影响内核如何分配内存。程序仍按原来的虚拟地址读数，每个位置写的是 1，所以预期总和等于写入次数。',
+      describe(values, v => `组的读回总和为 ${v.sum}，${v.ok ? '符合预期' : '与预期不符'}`));
     headers = ['组别', '预期总和', '实测总和', '核对'];
+  }
+  if (incomplete) {
+    explanation = stepExplanation(
+      ['建立对齐的匿名映射，设置大页策略。', '还没写入，先记录这段映射的大小和 RSS。',
+        '按设定的步长写入，每次写 1 个字节。', '按原步长读回写过的位置并求和。'][step],
+      ['大页建议是给内核的提示，是否用上大页要看实际读数。', '虚拟地址有了映射，物理页可以等首次访问时再分配。',
+        '在 smaps 中，AnonHugePages 记录了匿名大页占用量。', '通过同一段虚拟地址取值。每次写的是 1，预期总和等于写入次数。'][step],
+      missingNote);
   }
   const evidence = sides.map((c, i) => {
     if (!c?.artifacts) return '';
@@ -100,7 +114,7 @@ function renderTHP() {
   const observation = complete ? writeName(pattern) + '，' + sides.map((c,i) =>
     labels[i] + '：RSS ' + kib(c.data.samples.at(-1).rss_kib) + '，匿名大页 ' + kib(c.data.samples.at(-1).huge_kib)).join('；') : '';
   const guard = resolveDiagnosisGuard(context);
-  const regionLabel = conditions[0]?.region_bytes != null ? bytesLabel(conditions[0].region_bytes) : '目标';
+  const regionLabel = condition ? bytesLabel(condition.region_bytes) : '目标';
   const hasPagemap = samples.some(sample => Boolean(normalizePagemap(sample)));
   const r0 = samples[0]?.rss_kib ?? null, r1 = samples[1]?.rss_kib ?? null;
   const h0 = samples[0]?.huge_kib ?? null, h1 = samples[1]?.huge_kib ?? null;
@@ -119,7 +133,7 @@ function renderTHP() {
     hasPagemap
       ? '核对下方两组的 RSS、AnonHugePages、次缺页与抽样页表（Present / PFN）。'
       : '核对下方两组的 RSS、AnonHugePages 与本步次缺页读数。'],
-    ['底层页粒度不同时，程序沿相同步长读回数据的总和是否一致？', '核对下方两组的预期总和与实测总和。']
+    ['把所有写过的位置读回来，字节总和应该是多少？', '每个位置都写入了 1。用写入位置数核对读回总和。']
   ];
 
   let step1Takeaway;
@@ -156,7 +170,7 @@ function renderTHP() {
     step1Takeaway,
     step2Takeaway,
     [allValuesOk
-      ? '两组读回总和均与预期写入次数一致，说明底层页粒度变化对上层程序逻辑保持透明。'
+      ? '两组读回总和均与预期写入次数一致。程序只读取写过的位置，其他字节没有参与校验。'
       : '至少一组读回结果未采到或与预期有偏差，请展开下方 JSONL 原文核对。',
     '可以调整下方条件再跑一组对照，或继续第 4 组，观察进程的创建、替换与回收。']
   ];
@@ -164,65 +178,71 @@ function renderTHP() {
   const thpCodePanel = renderCodeTracePanel(thpCodeTrace);
   const thpBrief = renderOriginalLabBrief('thp', {
     pattern,
-    regionKib: conditions[0]?.region_bytes != null ? conditions[0].region_bytes / 1024 : null,
-    strideKib: conditions[0]?.stride_bytes != null ? conditions[0].stride_bytes / 1024 : null,
-    writes: conditions[0]?.writes
+    regionKib: condition ? condition.region_bytes / 1024 : null,
+    strideKib: condition ? condition.stride_bytes / 1024 : null,
+    writes: condition?.writes
   });
-  const preSamples = sides.map(c => c?.data?.samples.find(s => s.phase === 'untouched'));
+  const preSamples = sides.map(c => c?.data?.samples?.find(s => s.phase === 'untouched'));
   const thpReadingsList = (() => {
+    if (available === -1) return [];
     if (step === 0) {
-      const reg = conditions[0]?.region_bytes != null ? bytesLabel(conditions[0].region_bytes) : '—';
-      const stride = conditions[0]?.stride_bytes != null ? bytesLabel(conditions[0].stride_bytes) : '—';
       return [
-        ['目标区域大小', reg, { primary: true, explain: '两组虚拟范围完全一致', delta: policy ? '切换进程全局开关' : '只切换 madvise 建议', tone: 'flat' }],
-        ['计划写入动作', `${conditions[0]?.writes ?? '—'} 次写`, { primary: true, explain: `每隔 ${stride} 只写 1 字节`, delta: '写入动作两边一模一样', tone: 'flat' }]
+        ['目标区域大小', bytesLabel(condition.region_bytes), {primary: true, explain: '虚拟地址范围',
+          delta: incomplete ? labels[available] : policy ? '切换进程全局开关' : '只切换 madvise 建议', tone: 'flat'}],
+        ['计划写入动作', `${condition.writes} 次写`, {primary: true, explain: `每隔 ${bytesLabel(condition.stride_bytes)} 写 1 字节`}]
+      ];
+    }
+    if (step === 3) {
+      return values.flatMap((v, i) => v ? [[`${labels[i]} · 读回总和`, String(v.sum), {
+        primary: true, explain: conditions[i] ? `读回 ${conditions[i].writes} 个位置，预期总和 ${conditions[i].writes}` : '按写入步长读回',
+        delta: v.ok ? '读回总和符合预期' : '读回总和与预期不符', tone: 'flat'
+      }]] : []);
+    }
+    if (incomplete) {
+      const s = samples[available];
+      return [
+        [`${labels[available]} · RSS`, kib(s.rss_kib), {primary: true, explain: `虚拟 Size ${kib(s.size_kib)}`}],
+        ['其中匿名大页', kib(s.huge_kib), {explain: 'AnonHugePages'}],
+        ...(step === 2 ? [['写入时次缺页', s.action_minor == null ? '—' : `${s.action_minor} 次`]] : [])
       ];
     }
     if (step === 1) {
       return [
-        [`${labels[0]} · 写入前 RSS`, kib(r0), { primary: true, explain: `虚拟 Size ${kib(samples[0]?.size_kib)}`, delta: '还没写入，物理占用极少', tone: 'flat' }],
-        [`${labels[1]} · 写入前 RSS`, kib(r1), { primary: true, explain: `虚拟 Size ${kib(samples[1]?.size_kib)}`, delta: '两组此时起点几乎一致', tone: 'flat' }]
+        [`${labels[0]} · 写入前 RSS`, kib(r0), { primary: true, explain: `虚拟 Size ${kib(samples[0]?.size_kib)}`, delta: '写入前的基线', tone: 'flat' }],
+        [`${labels[1]} · 写入前 RSS`, kib(r1), { primary: true, explain: `虚拟 Size ${kib(samples[1]?.size_kib)}`, delta: '写入前的基线', tone: 'flat' }]
       ];
     }
-    if (step === 2) {
-      const dr0 = r0 != null && preSamples[0]?.rss_kib != null ? r0 - preSamples[0].rss_kib : null;
-      const dr1 = r1 != null && preSamples[1]?.rss_kib != null ? r1 - preSamples[1].rss_kib : null;
-      const dh1 = h1 != null && preSamples[1]?.huge_kib != null ? h1 - preSamples[1].huge_kib : null;
-      const deltaText = (diff, suffix = '') => {
-        if (diff == null) return '缺少写入前或本步采样';
-        if (diff === 0) return '与写入前相同';
-        return `较写入前 ${diff > 0 ? '+' : '−'}${kib(Math.abs(diff))} ${diff > 0 ? '↑' : '↓'}${suffix}`;
-      };
-      return [
-        [`${labels[0]} · 写后 RSS`, kib(r0), {
-          primary: true,
-          explain: `${f0 ?? '—'} 次缺页 · 匿名大页 ${kib(h0)}`,
-          delta: deltaText(dr0),
-          tone: dr0 > 0 ? 'up' : dr0 < 0 ? 'down' : 'flat',
-          changed: Boolean(dr0)
-        }],
-        [`${labels[1]} · 写后 RSS`, kib(r1), {
-          primary: true,
-          explain: `${f1 ?? '—'} 次缺页 · 匿名大页 ${kib(h1)}`,
-          delta: deltaText(dr1, dr1 > 0 && ratio != null && ratio > 1 ? `（约 ${ratio}×）` : ''),
-          tone: dr1 > 0 ? 'up' : dr1 < 0 ? 'down' : 'flat',
-          changed: Boolean(dr1)
-        }],
-        ['匿名大页差距', `${kib(h0)} vs ${kib(h1)}`, {
-          explain: 'AnonHugePages（实际占用的 2 MiB 大页）',
-          delta: !samples.every(Boolean)
-            ? '缺少完整对比采样'
-            : Number.isFinite(dh1) && dh1 > 0
-              ? `${labels[1]}新增 +${kib(dh1)} ↑`
-              : '本轮两组均未分到大页',
-          tone: Number.isFinite(dh1) && dh1 > 0 ? 'up' : 'flat',
-          changed: Boolean(samples.every(Boolean) && Number.isFinite(dh1) && dh1 > 0)
-        }]
-      ];
-    }
+    const dr0 = r0 != null && preSamples[0]?.rss_kib != null ? r0 - preSamples[0].rss_kib : null;
+    const dr1 = r1 != null && preSamples[1]?.rss_kib != null ? r1 - preSamples[1].rss_kib : null;
+    const dh1 = h1 != null && preSamples[1]?.huge_kib != null ? h1 - preSamples[1].huge_kib : null;
+    const deltaText = (diff, suffix = '') => {
+      if (diff == null) return '缺少写入前或本步采样';
+      if (diff === 0) return '与写入前相同';
+      return `较写入前 ${diff > 0 ? '+' : '−'}${kib(Math.abs(diff))} ${diff > 0 ? '↑' : '↓'}${suffix}`;
+    };
     return [
-      [`${labels[0]} · 读回校验`, values[0] ? String(values[0].sum) : '—', { primary: true, explain: `预期 ${conditions[0]?.writes ?? '—'}`, delta: values[0]?.ok ? '逐字节完全一致 ✓' : '待核对', tone: 'flat' }],
-      [`${labels[1]} · 读回校验`, values[1] ? String(values[1].sum) : '—', { primary: true, explain: `预期 ${conditions[1]?.writes ?? '—'}`, delta: values[1]?.ok ? '底层换页粒度对代码透明 ✓' : '待核对', tone: 'flat' }]
+      [`${labels[0]} · 写后 RSS`, kib(r0), {
+        primary: true,
+        explain: `${f0 ?? '—'} 次缺页 · 匿名大页 ${kib(h0)}`,
+        delta: deltaText(dr0),
+        tone: dr0 > 0 ? 'up' : dr0 < 0 ? 'down' : 'flat',
+        changed: Boolean(dr0)
+      }],
+      [`${labels[1]} · 写后 RSS`, kib(r1), {
+        primary: true,
+        explain: `${f1 ?? '—'} 次缺页 · 匿名大页 ${kib(h1)}`,
+        delta: deltaText(dr1, dr1 > 0 && ratio != null && ratio > 1 ? `（约 ${ratio}×）` : ''),
+        tone: dr1 > 0 ? 'up' : dr1 < 0 ? 'down' : 'flat',
+        changed: Boolean(dr1)
+      }],
+      ['匿名大页差距', `${kib(h0)} vs ${kib(h1)}`, {
+        explain: 'AnonHugePages（实际占用的 2 MiB 大页）',
+        delta: Number.isFinite(dh1) && dh1 > 0
+          ? `${labels[1]}新增 +${kib(dh1)} ↑`
+          : h0 === 0 && h1 === 0 ? '本轮两组均未分到大页' : '对照两组实际读数',
+        tone: Number.isFinite(dh1) && dh1 > 0 ? 'up' : 'flat',
+        changed: Number.isFinite(dh1) && dh1 > 0
+      }]
     ];
   })();
   const thpWatch = [
@@ -231,9 +251,9 @@ function renderTHP() {
     samples.every(Boolean) && h1 > 0 && h0 === 0
       ? `同样写 ${conditions[0]?.writes ?? '少量'} 字节，${labels[1]}组触发了 ${kib(h1)} 透明大页`
       : '对比写入后的两组 RSS、AnonHugePages 与次缺页变化',
-    allValuesOk ? '两组读回总和完全相等，证明大页对程序逻辑透明' : '核对两组读回数据总和'
+    allValuesOk ? '两组读回总和都符合预期' : '对照写入位置数与读回总和'
   ];
-  const thpSyncBanner = renderActionSyncBanner(thpCodeTrace, thpWatch[step] || '', step === 2);
+  const thpSyncBanner = renderActionSyncBanner(thpCodeTrace, incomplete ? missingNote : thpWatch[step], step === 2);
   const thpGranularityVisual = step === 2 && samples.every(Boolean) && !guard.caseBlocked && h0 === 0 && h1 > 0
     ? `<div class="thp-granularity-card" role="note" aria-label="按本轮写入方式比较两组实测">
           <div class="thp-g-side">
@@ -247,11 +267,11 @@ function renderTHP() {
         </div>`
     : '';
   $('#content').innerHTML = `<section class="seq-reading focused-lesson"><header class="focus-intro"><small class="question-kicker">拓展实验 · 透明大页 · ${writeName(pattern)}</small>
-    <h1>${pattern === 'full' ? '每页都写一遍，大页会怎样影响缺页次数？' : '同样隔开写几个字节，两组各占多少物理内存？'}</h1>
+    <h1>${incomplete ? '这次采到了哪些大页数据？' : pattern === 'full' ? '每页都写一遍，大页会怎样影响缺页次数？' : '同样隔开写几个字节，两组各占多少物理内存？'}</h1>
     ${thpBrief}</header>
     ${selector}${stepNavigation(titles, step, 'data-course-step')}
     <section id="sequence-result" class="seq-panel"><h2>${titles[step]}</h2>
-    ${renderStepPrompt(...(thpPrompts[step] || []))}
+    ${incomplete ? renderStepPrompt('这一组测到了什么？', '本组的原始读数。补齐另一组后，就能比较大页策略的影响。') : renderStepPrompt(...thpPrompts[step])}
     ${thpSyncBanner}
     ${thpCodePanel}
     ${sampleReadings(thpReadingsList)}${compareVisual}${thpGranularityVisual}${readings.some(Boolean) ? `<details class="secondary-fold mechanism-fold"><summary>展开本步详细文字讲解（程序 / 内核 / 实测）</summary>${explanation}</details>` : missingReading()}${table(headers, rows)}
@@ -260,17 +280,18 @@ function renderTHP() {
         ? `<details class="secondary-fold pagemap-fold"><summary>进阶实证：从 /proc/pid/pagemap 看 2 MiB 物理页帧连续性对照</summary>${renderThpPagemapPanel(samples, labels, undefined, context)}</details>`
         : renderThpPagemapPanel(samples, labels, undefined, context))
       : ''}
-    <details class="secondary-fold"><summary>用两组原始读数核对大页是否生效</summary>
-      <p class="raw-guide">${hasPagemap ? '可点下方按钮核对两组 <code>smaps</code>（Rss / AnonHugePages）与 <code>pagemap</code> 相邻抽样页。' : '可点下方按钮核对两组 <code>smaps</code> 里的 Rss 与 AnonHugePages 读数。'}</p>
+    <details class="secondary-fold"><summary>查看本步原始记录</summary>
+      <p class="raw-guide">${step === 0 ? '在 JSONL 中核对区域大小、步长和计划写入次数。' : step === 3 ? '在 JSONL 中核对读回总和与校验结果。'
+        : '在 smaps 中核对 Rss 与 AnonHugePages。' + (hasPagemap ? '也可以查看 pagemap 抽样页。' : '')}</p>
       ${evidence}</details>
     ${step === titles.length - 1 ? lessonPractice('thp', '再跑一组，比较大页占用', observation, settings, `选好开关与写入方式后点按钮，将在${runTargetLabel()}实跑 1 对大页对照进程（约数秒）；如果一直停在这一步，跑完会自动切到新记录并与本次对照`) : ''}
-    ${renderStepTakeaway(thpTakeaways[step]?.[0], thpPrompts[step + 1]
-      ? '下一步先猜：' + thpPrompts[step + 1][0] : thpTakeaways[step]?.[1])}
+    ${incomplete ? renderStepTakeaway('缺少完整对比采样，先记下这组的实测值。', '在最后一步可以重新采集一对完整记录。')
+      : renderStepTakeaway(thpTakeaways[step][0], thpPrompts[step + 1]
+        ? '下一步先猜：' + thpPrompts[step + 1][0] : thpTakeaways[step][1])}
     ${step === titles.length - 1 ? '<div class="raw-links"><a class="btn-link" href="/labs/extensions">返回拓展实验目录</a></div>' : ''}
     ${stepControls(step, titles.length, '<a class="btn-link primary" href="/labs/4.1">继续 4.1 · 进程实验 →</a>')}</section></section>`;
 }
-function cowStep(s, c) {
-  const cow = c.data.cow;
+function cowStep(s, c, zero, all) {
   const child = s.role === 'child', who = child ? '子' : '父';
   const memory = `${who}进程看目标映射，RSS（页表指着多少算多少）是 ${kib(s.rss_kib)}；按共享比例分摊后的 PSS 是 ${kib(s.pss_kib)}。`;
   const faults = `这一步发生了 ${s.action_minor} 次缺页（都不需要从磁盘读入页面）。`;
@@ -284,12 +305,13 @@ function cowStep(s, c) {
       `看下方前三个数：${memory}`];
     case 'child_write_quarter':
     case 'child_write': {
-      const zero = cow?.written_pages === 0;
       const check = c.data.value_check;
       const result = child && check ? `读回各页首字节求和，父进程为 ${check.parent_sum}，子进程为 ${check.child_sum}。${zero ? '两边都保留了原值。' : '比较两个和，可以检查子进程改写后父进程的内容是否保持原样。'}这一步子进程发生了 ${s.action_minor} 次次缺页。` : '';
       return [(zero ? '保持共享 · ' : '改写后 · ') + who,
         (zero ? '这一组让子进程不改写任何页。' : '子进程按设定比例把选中页的首字节改成 2。') + (child ? '现在切换到子进程视角。' : '父进程没有改写任何内容，现在先看父进程视角。'),
-        zero ? '两边都没有改写共享页，VMA 虽为 rw-p 但共享页表项仍保持只读，Linux 不必复制物理页框，PSS 保持每人 1/2。' : '子进程往页里写“2”时触发写保护缺页；内核核对 VMA 允许写入（rw-p）而 PTE 临时只读，于是触发写时复制（COW）：只给被改写的页现拷一份新物理页框并恢复该页 PTE 可写，父进程依然守着写“1”的旧页，其余未动页继续共享。',
+        zero ? '父子都没改写这批共享页，Linux 无需复制它们。每张共享页的 PSS 由父子各算一半。'
+          : '子进程首次写共享页时触发写保护缺页。Linux 为它复制这一页，父进程保留原页。' +
+            (all ? '全部改写后，这段内存的每一页都有了父子各自的副本。' : '没有改写的页仍由父子共享。'),
         child && check ? result : memory];
     }
     default: return [s.phase, '程序在这个阶段记录目标映射。', '根据 smaps 对照驻留量与共享份额。', memory];
@@ -327,7 +349,14 @@ function renderBaseline() {
   state.phase = Math.min(Math.max(0, state.phase), Math.max(0, samples.length - 1));
   const sample = samples[state.phase];
 
-  const steps = samples.map(s => cowStep(s, c));
+  const cow = c.data?.cow;
+  const fraction = cow?.fraction ?? c.parameters.cow_fraction ?? '1/4';
+  const zeroWrite = fraction === '0';
+  const allWrite = fraction === '1';
+  const action = zeroWrite ? '不改写' : allWrite ? '全部改写' : `改写 ${fraction} 的页`;
+  const written = Number.isInteger(cow?.total_pages) && Number.isInteger(cow?.written_pages)
+    ? `共 ${cow.total_pages} 页，子进程改写了 ${cow.written_pages} 页` : `子进程${action}`;
+  const steps = samples.map(s => cowStep(s, c, zeroWrite, allWrite));
   const selected = steps[state.phase];
   const peer = sample && samples.find(s => s.phase === sample.phase && s.role !== sample.role);
   const prevSample = state.phase > 0 ? samples[state.phase - 1] : null;
@@ -348,10 +377,9 @@ function renderBaseline() {
     readings.push(['本步次缺页', sample.action_minor + ' 次', sample.action_minor > 0 ? { delta: '触发内核缺页处理', tone: 'up', changed: true } : undefined]);
   }
   const pssFormula = cowFormulaCallout(sample, peer, c.data?.cow);
-  const fraction = c.data?.cow?.fraction ?? c.parameters.cow_fraction ?? '1/4';
   const settings = `<label>下次复做的改写比例 <select id="trial-fraction" data-mib="${esc(c.parameters.mib)}">${['0','1/8','1/4','1/2','1'].map(f => `<option value="${f}" ${f === (fraction === '0' ? '1/4' : '0') ? 'selected' : ''}>${f === '0' ? '不改写' : f === '1' ? '全部改写' : f}</option>`).join('')}</select></label>`;
   const final = samples.filter(s => s.phase.startsWith('child_write'));
-  const observation = final.length === 2 ? `${c.parameters.mib} MiB，改写 ${fraction}，父子 PSS 合计 ${kib(final[0].pss_kib + final[1].pss_kib)}` : '';
+  const observation = final.length === 2 ? `${c.parameters.mib} MiB，子进程${action}，父子 PSS 合计 ${kib(final[0].pss_kib + final[1].pss_kib)}` : '';
   const mib = c.parameters.mib;
   const cowContext = { caseRecord: c, findings: state.report?.diagnosis?.findings };
   const readGuard = resolveDiagnosisGuard(cowContext, ['anonymous_zero_page']);
@@ -371,11 +399,12 @@ function renderBaseline() {
     write_all: ['把全部页写满 1 以后，父进程的 RSS 和 PSS 是否相等？', '此时尚未 fork，核对独占映射下的 RSS 与 PSS。'],
     fork_shared: [`刚 fork 完，父子各看到 ${kib(sample?.rss_kib ?? mib * 1024)} 的 RSS，为什么父子 PSS 合计不是 ${rssDoubled}？`,
       hasPairPfn ? '对照下方 PSS 分摊算式与父子同址 PFN 矩阵。' : '对照下方 RSS、PSS 分摊算式与 smaps 原文（当前记录无可见 PFN）。'],
-    child_write: fraction === '0'
+    child_write: zeroWrite
       ? ['这一组子进程未改写任何页，父子 PSS 合计与共享状态有没有变化？',
         hasPairPfn ? '核对下方 PSS 合计与父子抽样页 PFN 是否保持一致。' : '核对下方 PSS 合计与父子 smaps 读数。']
-      : [`子进程按 ${fraction} 改写部分页后，Linux 会复制整块 ${mib} MiB，还是只复制被改写的页？`,
-        hasPairPfn ? '对照下方父子 PSS 合计与抽样页 PFN 矩阵（区分分裂与共享）。' : '对照下方父子 RSS、PSS 合计与读回校验和。'],
+      : [allWrite ? '子进程把每一页都改写后，父子 PSS 合计变成了多少？'
+          : `子进程改写 ${fraction} 的页后，Linux 会复制整块 ${mib} MiB，还是只复制被改写的页？`,
+        hasPairPfn ? '对照父子 PSS 合计与抽样页的 PFN。' : '对照父子 RSS、PSS 合计与读回校验和。'],
     child_write_quarter: ['子进程只改写 1/4 的页后，Linux 会复制整块区域，还是只复制被改写的页？',
       hasPairPfn ? '对照下方父子 PSS 合计与抽样页 PFN 矩阵。' : '对照下方父子 RSS、PSS 合计与读回校验和。']
   };
@@ -391,7 +420,8 @@ function renderBaseline() {
     }
     const pfnSharedNote = hasPairPfn && pairGuard.confirmed ? '，且抽样页父子 PFN 逐一相同' : '';
     const pfnChildNote = hasPairPfn && pairGuard.confirmed
-      ? (fraction === '0' ? '，抽样页父子 PFN 仍保持一致' : '，抽样页中被改写页 PFN 已分裂、未改写页继续共享')
+      ? (zeroWrite ? '，抽样页父子 PFN 仍保持一致' : allWrite ? '，所有抽样页的父子 PFN 均不同'
+        : '，抽样中已改写页的父子 PFN 不同，未改写页的 PFN 相同')
       : '';
     const map = {
       untouched: [`刚建好映射尚未读写，目标映射 Size 为 ${kib(sample.size_kib)}，物理驻留 RSS 为 ${kib(sample.rss_kib)}。`,
@@ -410,11 +440,11 @@ function renderBaseline() {
         ? [`刚 fork 完，父进程 RSS ${kib(sample.rss_kib)}、PSS ${kib(sample.pss_kib)}（父子 PSS 合计 ${totalPssText}${pfnSharedNote}）。`,
           '点下一步：切到子进程视角核对对侧读数。']
         : [`子进程视角 RSS ${kib(sample.rss_kib)}、PSS ${kib(sample.pss_kib)}（父子 PSS 合计 ${totalPssText}${pfnSharedNote}）。`,
-          '点下一步：进入子进程改写阶段，对照改写后的 PSS 与共享变化。'],
+          '点下一步，核对本组子进程的写入动作和父子 PSS。'],
       child_write: sample.role === 'parent'
         ? [`父进程未改写，当前 RSS ${kib(sample.rss_kib)}、PSS ${kib(sample.pss_kib)}（父子 PSS 合计 ${totalPssText}${pfnChildNote}）。`,
           '点下一步：切到子进程视角查看对侧读数与值校验。']
-        : [`${fraction === '0' ? '零改写对照下' : `子进程改写 ${fraction} 后`}，子进程 RSS ${kib(sample.rss_kib)}、PSS ${kib(sample.pss_kib)}，父子 PSS 合计 ${totalPssText}${pfnChildNote}。`,
+        : [`${written}。子进程 RSS ${kib(sample.rss_kib)}、PSS ${kib(sample.pss_kib)}，父子 PSS 合计 ${totalPssText}${pfnChildNote}。`,
           '可以改下方改写比例复做对照，或进入透明大页 THP 实验。'],
       child_write_quarter: [`子进程改写 1/4 后，当前 RSS ${kib(sample.rss_kib)}、PSS ${kib(sample.pss_kib)}，父子 PSS 合计 ${totalPssText}${pfnChildNote}。`,
         '可以切换下方改写比例复做对照，或进入透明大页 THP 实验。']
@@ -435,8 +465,8 @@ function renderBaseline() {
     write_quarter: '首次写入触发独立分配清零物理页，RSS 上涨',
     write_all: '写满全区，独占状态下 RSS 等于 PSS',
     fork_shared: '刚 fork 后父子各自 RSS 相等，但共享使每人 PSS 只算一半',
-    child_write: fraction === '0' ? '零改写下物理页完全不复制，父子继续共享' : `只复制被改写的 ${fraction} 页，未写页仍共享`,
-    child_write_quarter: '只复制被改写的 1/4 页，未改写页保持共享'
+    child_write: written,
+    child_write_quarter: written
   };
   const cowSyncBanner = sample ? renderActionSyncBanner(
     cowCodeTrace,
@@ -453,21 +483,20 @@ function renderBaseline() {
       </div>`;
     }
     if (sample.phase.startsWith('child_write')) {
-      const zeroWrite = fraction === '0';
       return `<div class="cow-flow-visual" role="note" aria-label="改写后物理页共享与分裂">
         <div class="cow-flow-node"><strong>父进程（守住原页）</strong><span>PSS ${esc(kib(sample.role === 'parent' ? sample.pss_kib : peer.pss_kib))}</span></div>
         <div class="cow-flow-mid ${zeroWrite ? 'is-shared' : 'is-split'}">
-          <b>${zeroWrite ? '未改写 · 整段继续共享' : `写时复制：只把被改写页 (${esc(fraction)}) 拷出新物理页`}</b>
-          <small>${zeroWrite ? `父子合计 PSS ${esc(totalPssText)}` : `未写页仍共占 1 份 · 父子合计 PSS ${esc(totalPssText)}`}</small>
+          <b>${zeroWrite ? '未改写 · 整段继续共享' : allWrite ? '全部改写 · 每页各有一份' : '写时复制 · 只复制改写的页'}</b>
+          <small>父子合计 PSS ${esc(totalPssText)}</small>
         </div>
-        <div class="cow-flow-node"><strong>子进程（${zeroWrite ? '未改写' : '部分独占新页'}）</strong><span>PSS ${esc(kib(sample.role === 'child' ? sample.pss_kib : peer.pss_kib))}</span></div>
+        <div class="cow-flow-node"><strong>子进程（${zeroWrite ? '未改写' : allWrite ? '全部独占' : '部分独占'}）</strong><span>PSS ${esc(kib(sample.role === 'child' ? sample.pss_kib : peer.pss_kib))}</span></div>
       </div>`;
     }
     return '';
   })();
   $('#content').innerHTML = `<section class="seq-reading focused-lesson"><header class="focus-intro"><small class="question-kicker">拓展实验 · 写时复制</small>
     <h1>fork 之后，哪些物理页会“分家”复制？</h1>
-    <p>父进程先写满 ${esc(c.parameters.mib)} MiB，fork 后看子进程${fraction === '0' ? '一页不改' : '只改写 ' + esc(fraction) + ' 的页'}。跟着父子各自的 PSS 和页帧号（PFN），亲眼见证写时复制（COW）如何省下内存！</p>
+    <p>父进程先写满 ${esc(c.parameters.mib)} MiB，fork 后子进程${esc(action)}。对照父子 PSS 和抽样页帧号（PFN），看看哪些页还在共享。</p>
     ${renderOriginalLabBrief('cow', { mib: c.parameters.mib, fraction })}</header>
     ${sample ? stepNavigation(steps.map(st => st[0]), state.phase, 'data-course-step') : ''}
     <section class="seq-panel" id="sequence-result"><h2>${esc(selected?.[0] || '缺少采样')}</h2>
