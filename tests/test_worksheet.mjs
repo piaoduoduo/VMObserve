@@ -150,6 +150,9 @@ test('worksheet preserves phase, isolates attempts and offers explicit legacy re
     globalThis.fetch = async path => Response.json(path === '/api/runs' ? [passRun]
       : path.startsWith('/api/report?') ? report : {original_ps: null});
     await open(1, 'write_half', true);
+    await element('#student-refresh').listeners.click();
+    assert.equal(element('#student-run').value,passRun.id);
+    assert.equal(element('#lesson-phase').value,'write_half');
     assert.match(element('#worksheet-evidence').href, /^\/\?verification=1#.*case=1&step=3$/);
     let grid = element('#student-result').innerHTML;
     assert.match(grid, /case=course-16384&amp;verification=1#case-observation" aria-label="引用 16 MiB 第 1 轮"/);

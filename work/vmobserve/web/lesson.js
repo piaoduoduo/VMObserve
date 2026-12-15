@@ -1,4 +1,4 @@
-import { mountDesign } from './student-design.js';
+import { mountDesign, watchStudentRun } from './student-design.js';
 import { directory, viewCases } from './curriculum.js';
 import { labels, loadOriginalPs, kib, table } from './ui.js';
 import { worksheetPage, mergeWorksheetArchive, matchWorksheetEvidence, worksheetBackupDrafts, worksheetBackupSchema, worksheetDraftId, worksheetHasDraft, worksheetHasText } from './worksheet-archive.js';
@@ -417,43 +417,68 @@ function studentResult(report, identifier) {
 }
 
 async function loadStudentLab() {
-  const setDesignReport = mountDesign($('#student-design'), verification);
   const picker = $('#student-run');
   const status = $('#student-status');
   const result = $('#student-result');
-  try {
-    const records = (await api('/api/runs')).filter(run => run.student_contract)
-      .sort((a,b) => b.run_id.localeCompare(a.run_id));
-    if (!records.length) {
-      picker.innerHTML = '<option>暂无判题记录</option>';
-      status.textContent = '终端完成第一次判题后刷新。使用默认输出目录可直接在此查看。';
-      return;
-    }
-    picker.innerHTML = records.map(run => `<option value="${esc(run.id)}">${esc(run.run_id)} · ${esc(run.distribution)} · ${esc(labels[run.status] || '待核对')}</option>`).join('');
-    picker.disabled = false;
-    const citedId = new URLSearchParams(location.search).get('run');
-    if (records.some(run => run.id === citedId)) picker.value = citedId;
-    let revision = 0;
-    const show = async () => {
-      const id = picker.value, request = ++revision;
-      status.textContent = '正在核对判题记录…';
-      result.replaceChildren();
-      setDesignReport(null);
-      try {
-        const report = await api('/api/report?id=' + encodeURIComponent(id));
-        if (request !== revision) return;
-        result.innerHTML = studentResult(report, id);
-        setDesignReport(report);
-        status.textContent = '';
-      } catch (error) {
-        if (request === revision) status.textContent = error.message;
-      }
-    };
-    picker.addEventListener('change', show);
-    await show();
-  } catch (error) {
-    status.textContent = error.message;
+  const refresh = $('#student-refresh');
+  const notify = text => { status.textContent = text; };
+  const list = async () => (await api('/api/runs')).sort((a,b) => b.run_id.localeCompare(a.run_id));
+  const read = id => api('/api/report?id=' + encodeURIComponent(id));
+  let revision = 0;
+  function populate(records, id) {
+    picker.innerHTML = records.length ? records.map(run =>
+      `<option value="${esc(run.id)}">${esc(run.run_id)} · ${esc(run.distribution)} · ${esc(labels[run.status] || '待核对')}</option>`).join('')
+      : '<option>暂无判题记录</option>';
+    picker.disabled = !records.length;
+    if (records.length) picker.value = records.some(run => run.id === id) ? id : records[0].id;
   }
+  const watcher = watchStudentRun({list, read, notify, receive(records, item, report) {
+    revision++;
+    populate(records.filter(run => run.student_contract), item.id);
+    result.innerHTML = studentResult(report, item.id);
+    const passed = report.student_contract.status === 'passed' && report.status === 'completed';
+    setDesignReport(report, passed);
+    notify(passed ? '新记录已通过判题，源码与下载文件一致。已保存方案时会自动对比。'
+      : '已找到与下载代码一致的新记录。请查看下方判题和采集结果。');
+  }});
+  const setDesignReport = mountDesign($('#student-design'), verification, {
+    download(text, rounds) {
+      revision++;
+      result.replaceChildren();
+      picker.selectedIndex = -1;
+      if (globalThis.crypto?.subtle) watcher.start(text, rounds);
+      else notify('当前环境无法核对源码哈希，请手动刷新判题记录。');
+    },
+    cancel() { watcher.stop(); notify('自动查找已停止，需要时可刷新判题记录。'); }
+  });
+  async function show(reload, preferred) {
+    watcher.stop();
+    const request = ++revision;
+    notify('正在核对判题记录…');
+    result.replaceChildren();
+    setDesignReport(null);
+    try {
+      if (reload) {
+        const records = (await list()).filter(run => run.student_contract);
+        if (request !== revision) return;
+        populate(records, preferred);
+        if (!records.length) {
+          notify('还没有判题记录。完成运行后点“刷新判题记录”，无需重新加载页面。');
+          return;
+        }
+      }
+      const report = await read(picker.value);
+      if (request !== revision) return;
+      result.innerHTML = studentResult(report, picker.value);
+      setDesignReport(report);
+      notify('');
+    } catch (error) {
+      if (request === revision) notify(error.message);
+    }
+  }
+  picker.addEventListener('change', () => show(false));
+  refresh.addEventListener('click', () => show(true));
+  await show(true, new URLSearchParams(location.search).get('run'));
 }
 
 try {

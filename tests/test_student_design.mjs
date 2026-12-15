@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
-import {validatePlan, compareDesign, designSummary, codeHash, mountDesign} from '../work/vmobserve/web/student-design.js';
+import {validatePlan, compareDesign, designSummary, codeHash, mountDesign, watchStudentRun} from '../work/vmobserve/web/student-design.js';
 
 const plan = {a:1, b:256, phase:'write_all', metric:'rss_kib', rounds:2, guess:'more', reason:'<b>预测</b>'};
 const record = () => ({
@@ -47,6 +47,80 @@ test('editor compares exact UTF-8 bytes, including trailing newlines', async () 
   assert.notEqual(await codeHash(code),await codeHash(code.trim()));
 });
 
+function runWatcher() {
+  const records = [], reports = new Map(), received = [], messages = [];
+  let poll;
+  const watcher = watchStudentRun({
+    list:async () => [...records],
+    read:async id => { if (!reports.has(id)) throw Error('unavailable'); return reports.get(id); },
+    notify:text => messages.push(text),
+    receive:(_, item) => received.push(item.id),
+    schedule:fn => { poll = fn; }, cancel:() => { poll = null; }
+  });
+  const add = (id, status = 'completed') => {
+    const report = record();
+    report.run_id = id;
+    report.status = status;
+    report.sources['lessons/demand/student.h'] = createHash('sha256').update('draft').digest('hex');
+    records.push({id, run_id:id, student_contract:true, status});
+    reports.set(id,report);
+    return report;
+  };
+  return {watcher,add,reports,records,received,messages, tick:async () => {
+    const next = poll;
+    poll = null;
+    if (next) await next();
+  }};
+}
+
+test('automatic matching skips old, broken, wrong-source, wrong-repeat and unfinished runs', async () => {
+  const w = runWatcher();
+  w.add('old');
+  await w.watcher.start('draft',2);
+  w.add('broken');
+  w.reports.delete('broken');
+  w.add('wrong').sources['lessons/demand/student.h'] = 'a'.repeat(64);
+  w.add('short').cases = record().cases.filter(c => c.parameters.repeat === 1);
+  w.add('damaged').integrity.status = 'failed';
+  const last = w.add('new','running');
+  await w.tick();
+  assert.deepEqual(w.received,[]);
+  last.status = w.records.at(-1).status = 'completed';
+  await w.tick();
+  await w.tick();
+  assert.deepEqual(w.received,['new']);
+});
+
+test('failed grading still returns feedback and stale requests cannot replace manual selection', async () => {
+  const w = runWatcher();
+  await w.watcher.start('draft',2);
+  const failed = w.add('failure','failed');
+  failed.student_contract.status = 'compile_failed';
+  failed.cases = [];
+  await w.tick();
+  assert.deepEqual(w.received,['failure']);
+  await w.watcher.start('draft',2);
+  const next = w.add('late');
+  let finish;
+  w.reports.set('late',new Promise(resolve => { finish = resolve; }));
+  const pending = w.tick();
+  await Promise.resolve();
+  w.watcher.stop();
+  finish(next);
+  await pending;
+  assert.deepEqual(w.received,['failure']);
+});
+
+test('automatic checks stop after the polling budget', async () => {
+  const w = runWatcher();
+  await w.watcher.start('draft',1);
+  for (let i=0; i<61; i++) await w.tick();
+  assert.match(w.messages.at(-1),/未找到匹配/);
+  w.add('too-late');
+  await w.tick();
+  assert.deepEqual(w.received,[]);
+});
+
 test('saved plan restores commands; changing a record or code clears stale comparisons', async () => {
   const saved = globalThis.localStorage;
   const controls = new Map();
@@ -56,7 +130,9 @@ test('saved plan restores commands; changing a record or code clears stale compa
     return controls.get(name);
   };
   try {
-    globalThis.localStorage = {getItem:k=>k.endsWith('-code')?'old code':JSON.stringify(plan),setItem(){}};
+    const notes = new Map();
+    globalThis.localStorage = {getItem:k=>k.endsWith('-code')?'old code':k.includes('-analysis-')?notes.get(k):JSON.stringify(plan),
+      setItem:(k,v)=>notes.set(k,v),removeItem:k=>notes.delete(k)};
     const bind = mountDesign(get('host'),true);
     assert.match(get('pre').textContent,/--repeats 2/);
     const report = record();
@@ -70,6 +146,14 @@ test('saved plan restores commands; changing a record or code clears stale compa
     report.sources['lessons/demand/student.h'] = await codeHash('old code');
     await compare();
     assert.match(output.innerHTML,/源码哈希一致/);
+    get('textarea').value = '解释一';
+    get('textarea').input();
+    bind({...report,original_report_sha256:'c'.repeat(64)});
+    await compare();
+    assert.equal(get('textarea').value,'');
+    bind(report);
+    await compare();
+    assert.equal(get('textarea').value,'解释一');
     const waiting = compare();
     bind(null);
     await waiting;

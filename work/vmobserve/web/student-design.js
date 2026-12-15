@@ -82,7 +82,80 @@ export async function codeHash(code) {
   return Array.from(new Uint8Array(digest), n => n.toString(16).padStart(2, '0')).join('');
 }
 
-function bindEditor(host, key, invalidate) {
+// Catalog entries are only hints. Confirm the downloaded bytes and the
+// requested rounds against the replayed report before switching records.
+export function watchStudentRun({list, read, notify, receive, schedule = setTimeout, cancel = clearTimeout}) {
+  let revision = 0, timer;
+  function stop() {
+    revision++;
+    cancel(timer);
+  }
+  async function start(text, rounds) {
+    stop();
+    const request = revision;
+    const active = () => request === revision;
+    let digest;
+    const seen = new Set();
+    let polls = 0;
+    const deadline = Date.now() + 300000;
+    notify('正在登记下载前已有的记录…');
+    try {
+      const initial = await list();
+      if (!active()) return;
+      initial.forEach(run => seen.add(run.run_id));
+      digest = await codeHash(text);
+      if (!active()) return;
+    } catch {
+      if (active()) notify('无法启动自动查找。运行后可手动刷新判题记录。');
+      return;
+    }
+    notify('正在等候新判题记录，最多 5 分钟。请在终端运行命令。');
+    async function poll() {
+      if (!active()) return;
+      if (++polls > 60 || Date.now() > deadline) {
+        notify('未找到匹配的新记录。请核对输出目录与轮数，或手动刷新判题记录。');
+        return;
+      }
+      try {
+        const records = await list();
+        if (!active()) return;
+        for (const item of records) {
+          if (!item.student_contract || seen.has(item.run_id) || item.status === 'running') continue;
+          let report;
+          try { report = await read(item.id); }
+          catch {
+            if (!active()) return;
+            notify('一份记录暂时无法打开，继续检查其他结果。');
+            continue;
+          }
+          if (!active()) return;
+          if (report.status === 'running' || report.integrity?.status !== 'verified') continue;
+          if (Date.now() > deadline) break;
+          seen.add(item.run_id);
+          if (report.run_id !== item.run_id || report.data_origin !== 'real_execution'
+              || !report.student_contract || report.sources?.[source] !== digest) {
+            notify('发现其他记录，继续等候与下载代码一致的结果。');
+            continue;
+          }
+          if (rounds && report.student_contract.status === 'passed'
+              && Math.max(...report.cases.filter(c => c.suite === 'course').map(c => c.parameters.repeat)) !== rounds) {
+            notify('新记录的轮数与方案不同，继续等候。');
+            continue;
+          }
+          receive(records, item, report);
+          return;
+        }
+      } catch {
+        if (active()) notify('暂时无法读取新记录，稍后自动重试。');
+      }
+      if (active()) timer = schedule(poll, 5000);
+    }
+    timer = schedule(poll, 5000);
+  }
+  return {start, stop};
+}
+
+function bindEditor(host, key, invalidate, onDownload) {
   const editor = host.querySelector('[data-code]');
   const message = host.querySelector('[data-code-status]');
   const save = host.querySelector('[data-download-code]');
@@ -116,6 +189,7 @@ function bindEditor(host, key, invalidate) {
   });
   save.addEventListener('click', () => {
     if (!editor.value.trim()) { message.textContent = '请先填写代码。'; return; }
+    onDownload(editor.value);
     const file = URL.createObjectURL(new Blob([editor.value], {type:'text/plain;charset=utf-8'}));
     const link = document.createElement('a');
     link.href = file;
@@ -127,7 +201,7 @@ function bindEditor(host, key, invalidate) {
   return () => editor.value;
 }
 
-export function mountDesign(host, verification) {
+export function mountDesign(host, verification, actions = {}) {
   if (!host?.querySelector) return () => {};
   const key = 'vmobserve-student-plan-v1' + (verification ? '-verification' : '');
   const options = items => Object.entries(items).map(([v,label]) => `<option value="${v}">${label}</option>`).join('');
@@ -155,7 +229,7 @@ export function mountDesign(host, verification) {
       <p data-code-status role="status">只在本机编辑。网页不会执行代码，下载后请在实验环境运行。</p>
     </details>
     <div class="design-command" hidden>
-      <p>在项目根目录运行下方对应平台的命令。完成后刷新页面，选择判题记录，再核对预测。命令只使用设定的轮数。</p>
+      <p>在项目根目录运行下方对应平台的命令。下载后本页会自动查找同一份代码的新记录。使用默认输出目录，保持本页打开；也可在下方刷新判题记录。</p>
       <details><summary>Linux / Windows 运行命令</summary><pre></pre></details>
       <button type="button">对比当前判题记录</button>
     </div><div class="design-output" aria-live="polite"></div>`;
@@ -165,7 +239,18 @@ export function mountDesign(host, verification) {
   const command = get('.design-command'), output = get('.design-output');
   let plan = null, report = null, revision = 0;
   const invalidate = () => { revision++; output.replaceChildren(); };
-  const code = bindEditor(host, key, invalidate);
+  let waiting = false;
+  function changed() {
+    invalidate();
+    if (waiting) actions.cancel?.();
+    waiting = false;
+  }
+  const code = bindEditor(host, key, changed, text => {
+    invalidate();
+    report = null;
+    waiting = true;
+    actions.download?.(text, plan?.rounds);
+  });
   const apply = value => {
     plan = validatePlan(value);
     for (const k of ['a','b','metric','phase','rounds','guess','reason']) fields.namedItem(k).value = plan[k];
@@ -182,19 +267,19 @@ export function mountDesign(host, verification) {
   form.addEventListener('input', () => {
     plan = null;
     command.hidden = true;
-    invalidate();
+    changed();
     status.textContent = '修改后请重新保存方案。';
   });
   form.addEventListener('submit', e => {
     e.preventDefault();
     const value = Object.fromEntries(new FormData(form));
     for (const k of ['a','b','rounds']) value[k] = Number(value[k]);
-    invalidate();
+    changed();
     try { apply(value); } catch (err) { status.textContent = err.message; return; }
     try { localStorage.setItem(key, JSON.stringify(plan)); status.textContent = '方案已保存在本机。'; }
     catch { status.textContent = '浏览器无法保存方案，刷新前请自行记录。'; }
   });
-  command.querySelector('button').addEventListener('click', async () => {
+  async function compare() {
     invalidate();
     const request = revision;
     if (!plan) return;
@@ -208,9 +293,25 @@ export function mountDesign(host, verification) {
         : digest === report.sources[source] ? '编辑器代码与这份记录的源码哈希一致。'
         : '编辑器代码与实测源码不同。以下仅为所选记录回放，请下载当前代码重新采集后再核对。';
       const summary = '<p><strong>' + origin + '</strong></p>' + readings;
-      output.innerHTML = summary + '<label>我的解释与下一次复验（仅本次导出）' +
+      const noteKey = key + '-analysis-' + JSON.stringify([
+        report.original_report_sha256, plan.a, plan.b, plan.phase, plan.metric, plan.rounds, plan.guess, plan.reason
+      ]);
+      output.innerHTML = summary + '<label>我的解释与下一次复验' +
         '<textarea rows="3" maxlength="1500" placeholder="哪一轮与预期不同？如果换一个阶段，你会怎样验证？"></textarea></label>' +
-        '<button type="button">导出实验对比 HTML</button>';
+        '<small role="status"></small><button type="button">导出实验对比 HTML</button>';
+      const analysis = output.querySelector('textarea');
+      const noteStatus = output.querySelector('small');
+      try {
+        analysis.value = localStorage.getItem(noteKey) || '';
+        if (analysis.value) noteStatus.textContent = '已恢复这份记录和方案的解释。';
+      } catch { noteStatus.textContent = '浏览器不允许读取草稿。'; }
+      analysis.addEventListener('input', () => {
+        try {
+          if (analysis.value) localStorage.setItem(noteKey, analysis.value);
+          else localStorage.removeItem(noteKey);
+          noteStatus.textContent = analysis.value ? '本次解释已保存到当前浏览器。' : '本次解释已清空。';
+        } catch { noteStatus.textContent = '无法保存解释，切换前请先导出。'; }
+      });
       output.querySelector('button').addEventListener('click', () => {
         const explanation = output.querySelector('textarea').value.trim();
         download('<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>VMObserve 自主实验</title>' +
@@ -221,6 +322,12 @@ export function mountDesign(host, verification) {
           'vmobserve-design.html', 'text/html');
       });
     } catch (err) { if (request === revision) output.textContent = err.message; }
-  });
-  return next => { report = next; invalidate(); };
+  }
+  command.querySelector('button').addEventListener('click', compare);
+  return (next, auto = false) => {
+    waiting = false;
+    report = next;
+    invalidate();
+    if (auto && plan) return compare();
+  };
 }
