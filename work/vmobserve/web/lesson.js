@@ -432,12 +432,12 @@ async function loadStudentLab() {
     picker.disabled = !records.length;
     if (records.length) picker.value = records.some(run => run.id === id) ? id : records[0].id;
   }
-  function receive(records, item, report) {
+  function receive(records, item, report, submitted = false) {
     revision++;
     populate(records.filter(run => run.student_contract), item.id);
     result.innerHTML = studentResult(report, item.id);
     const passed = report.student_contract.status === 'passed' && report.status === 'completed';
-    setDesignReport(report, passed);
+    setDesignReport(report, passed, submitted);
     const text = passed ? '判题通过，已核对源码。保存过预测方案时会自动对比。'
       : report.student_contract.status === 'compile_failed' ? '编译失败，请展开下方编译诊断，修改后再运行。'
       : report.student_contract.status === 'passed' ? '判题通过，但采集未全部通过，请查看下方记录。'
@@ -458,7 +458,7 @@ async function loadStudentLab() {
       try {
         const {id, report} = await runStudentCode(code, rounds, onStart);
         const records = await list();
-        return receive(records, {id}, report);
+        return receive(records, {id}, report, true);
       } catch (err) {
         picker.disabled = disabled;
         throw err;
@@ -536,7 +536,7 @@ function bindObservationEvidence(c, requestedPhase) {
       if (!text.trim()) return [];
       try {
         const row = JSON.parse(text);
-        return row?.kind === 'sample' ? [{text, phase: row.phase, line: index + 1}] : [];
+        return (row?.kind === 'sample' || (c.suite === 'course' && row?.kind === 'pagemap')) ? [{text, phase: row.phase, line: index + 1}] : [];
       } catch {
         return [];
       }
@@ -603,7 +603,9 @@ function bindObservationEvidence(c, requestedPhase) {
 function showCase(c) {
   const size = c.parameters.requested_kib ?? c.data.condition.bytes / 1024;
   const names = ['申请前', '申请后', '写到 ¼', '写到 ½', '写完', '释放后'];
+  const step = c.data.condition?.step_pages;
   $('#case-observation').innerHTML = `<h3>${kib(size)} 分批写入</h3>
+    ${step ? '<p>每 ' + esc(step) + ' 页写一次，进度按目标写入位置数计算。</p>' : ''}
     <p id="worksheet-page" class="detail-copy" aria-live="polite" hidden></p>
     <label>回答引用哪一步 <select id="lesson-phase"><option value="">对照整组六步</option>${c.data.samples.map((s,i) => `<option value="${esc(s.phase)}">${names[i]}</option>`).join('')}</select></label>
     <div class="table-wrap"><table><thead><tr><th>阶段</th><th>累计写入位置</th><th>目标映射 RSS</th><th>本步次缺页</th></tr></thead>

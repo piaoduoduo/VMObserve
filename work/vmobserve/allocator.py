@@ -1,5 +1,6 @@
 """Course malloc records: derive whole-VMA metrics from full raw smaps."""
 import re
+from .pagemap import attach_pagemaps
 from .smaps import FIELDS, parse_mappings
 
 PHASES = ("before_alloc", "allocated", "write_quarter", "write_half", "write_all", "freed")
@@ -27,15 +28,24 @@ def parse_allocator(records, raw, parameters):
     condition, values = one("condition"), one("values")
     size = number(condition, "requested_kib", 1)
     page = number(condition, "page_bytes", 1)
-    positions = (size * 1024 + page - 1) // page
     version = number(condition, "probe_version", 1)
-    if (version not in (1, 2) or condition["allocator"] != "malloc" or
+    if version == 3:
+        step = number(condition, "step_pages", 1)
+        if step not in (1, 2, 4, 8) or "pagemap_version" not in condition or condition.get("course_code") != "student":
+            raise ValueError("invalid student sampling plan")
+    else:
+        step = 1
+        if "step_pages" in condition or "pagemap_version" in condition or any(r["kind"] == "pagemap" for r in records):
+            raise ValueError("unexpected allocator page evidence")
+    stride = page * step
+    positions = (size * 1024 + stride - 1) // stride
+    if (version not in (1, 2, 3) or condition["allocator"] != "malloc" or
             size != parameters["requested_kib"] or size not in (1, 256, 1024, 16384) or
             number(condition, "positions", 1) != positions or
             condition["thp_policy"] != "system_default" or
             condition["allocation_sequence"] != "fresh_process_single_block"):
         raise ValueError("allocator condition differs from plan")
-    if version == 2:
+    if version >= 2:
         if condition["course_code"] not in ("reference", "student") or condition["course_code"] != parameters.get("course_code"):
             raise ValueError("course implementation differs from plan")
     elif "course_code" in parameters:
@@ -61,7 +71,7 @@ def parse_allocator(records, raw, parameters):
         count = number(sample, "written_positions")
         if version == 1 and count != expected_writes[index]:
             raise ValueError("allocator actual writes differ from plan")
-        if version == 2 and (count > positions or (index in (0, 1, 5) and count != 0)):
+        if version >= 2 and (count > positions or (index in (0, 1, 5) and count != 0)):
             raise ValueError("invalid course position count")
         for field in ("action_minor", "action_major"):
             number(sample, field)
@@ -75,6 +85,8 @@ def parse_allocator(records, raw, parameters):
         sample.update(scope="overlapping_vmas", requested_kib=size, mappings=mappings,
                       mapping_present=bool(mappings), kernel_page_kib=None,
                       mapping_kind="heap" if any("[heap]" in m["header"] for m in mappings) else "other" if mappings else "absent")
+    attach_pagemaps(records, samples, condition, "course",
+                    [address if 1 <= i <= 4 else 0 for i in range(len(samples))])
     if number(values, "checked_positions", 1) != positions or type(values["ok"]) is not bool:
         raise ValueError("invalid allocator value check")
     number(values, "mismatches")

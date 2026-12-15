@@ -50,6 +50,8 @@ python -B work/verify_submission.py
 
 Windows 安装 Python 3.10+ 并关联 .pyw 后，双击根目录的 [打开C编程实战.pyw](打开C编程实战.pyw)，或从已启动的本地服务进入 [C 编程实战](http://127.0.0.1:8765/lesson#student-design)。点“运行并判题”观察未完成模板的反馈，补全循环后再点一次。保存预测后可自动对比实测。源码和报告保存在本机任务目录和 work/runs。关闭网页后服务仍在本机运行，双击会复用。
 
+**比赛演示建议**　进入 [C 编程实战](http://127.0.0.1:8765/lesson#student-design)，按[任务单](work/lessons/demand/WORKSHEET.md)对照每页写一次和每 4 页写一次。固定 16 MiB，先预测页号 1 是否驻留，再从同一进程的虚拟页、Present、可见的 PFN 及映射 RSS 核对。系统只在各阶段边界抽样，进程次缺页是动作区间内的增量，无法逐条定位到页面。历史记录缺少页表时不补造数据。
+
 仅供个人在本机练习可信代码，禁止用作公共判题服务。只接受单个 course_touch 函数（16 KiB 以内，1–5 轮）。需要支持用户命名空间和挂载隔离的合并 /usr Linux，安装 GCC、Python 3.10+ 和 util-linux。Windows 选用课程 WSL2 或 Ubuntu，可用 VMOBSERVE_WSL_DISTRO 指定。隔离失败即停止，WSL 实测和 openEuler 验收请分开标注。
 
 手动复验时，学生另存模板、编辑 `course_touch`，在 Linux 运行 `python3 -B work/run_all.py --suite course --course-code student --student-source ./student.c --repeats 1`。自动判题通过后采集真实 RSS、次缺页和原文，3.3 课程笔记页可查看结果。步骤、环境配置和跨机收据见[学生任务单](work/lessons/demand/WORKSHEET.md)。收到学习笔记后，使用 `python -B work/verify_submission.py --worksheet vmobserve-learning-notes.json --records "完整运行目录"` 核对报告哈希、案例和引用阶段。

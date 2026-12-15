@@ -1,3 +1,4 @@
+import {codeStep, stripStep, withStep, mountTrace, verifiedSeries} from './student-trace.js';
 import {api, download, esc, kib, table} from './ui.js';
 
 const sizes = [1, 256, 1024, 16384];
@@ -63,7 +64,7 @@ export function designSummary(plan, report) {
   const env = report.environment;
   const unit = plan.metric === 'rss_kib' ? 'KiB' : '次';
   return `<h3>${phases[plan.phase]} · ${metrics[plan.metric]}</h3>
-    <p>A 申请 ${kib(plan.a)}，B 申请 ${kib(plan.b)}。你预测 B ${directions[plan.guess]}。理由：${esc(plan.reason)}</p>
+    <p>计划每 ${esc(report.cases.find(c => c.suite === 'course')?.data?.condition?.step_pages ?? 1)} 页写一次。A 申请 ${kib(plan.a)}，B 申请 ${kib(plan.b)}。你预测 B ${directions[plan.guess]}。理由：${esc(plan.reason)}</p>
     <p><strong>B − A 差值中位数 ${signed(median)} ${unit}</strong>，${hits} / ${rows.length} 轮与预测一致。
     ${direction === plan.guess ? '中位数方向符合预测。' : '中位数方向与预测不同，请逐轮检查。'}</p>
     ${table(['轮次','A','B','B − A','累计写入位置 A / B'], rows.map(r => [
@@ -181,6 +182,14 @@ export async function runStudentCode(code, rounds, onStart, request = api,
         || report.sources?.[source] !== digest || report.status === 'running') {
       throw Error('无法核实这份报告与本次代码一致，已停止自动对比。');
     }
+    if (report.student_contract.status === 'passed' && report.status === 'completed') {
+      const actual = verifiedSeries(report);
+      if (actual.length !== rounds * sizes.length || actual.some(c => c.data.condition.step_pages !== codeStep(code))
+          || Array.from({length:rounds}, (_,i) => i+1).some(n => sizes.some(size =>
+            actual.filter(c => c.parameters.repeat === n && c.parameters.requested_kib === size).length !== 1))) {
+        throw Error('采集尺寸、轮数或步长与本次提交不一致，已暂停对比。请刷新并核对记录。');
+      }
+    }
     return {id:key, report};
   }
   throw Error('等候超时，请稍后刷新判题记录。');
@@ -191,11 +200,19 @@ function bindEditor(host, key, invalidate, onDownload) {
   const message = host.querySelector('[data-code-status]');
   const save = host.querySelector('[data-download-code]');
   const details = host.querySelector('.design-editor');
+  const step = host.querySelector('[data-step-pages]');
+  const sync = () => { step.value = String(codeStep(editor.value)); };
   const draftKey = key + '-code';
   try {
     const saved = localStorage.getItem(draftKey);
     if (saved !== null) editor.value = saved;
   } catch { /* Storage is optional. */ }
+  sync();
+  step.addEventListener('change', () => {
+    if (!editor.value.trim()) { sync(); message.textContent = '请先载入或填写 C 代码。'; return; }
+    editor.value = withStep(editor.value, Number(step.value));
+    editor.dispatchEvent(new Event('input'));
+  });
   let loading = false;
   details.addEventListener('toggle', async () => {
     if (!details.open || loading || editor.value) return;
@@ -206,12 +223,15 @@ function bindEditor(host, key, invalidate, onDownload) {
       if (typeof student !== 'string') throw Error();
       if (editor.value === revision) {
         editor.value = student;
-        invalidate();
+        sync();
       }
     } catch { message.textContent = '模板加载失败，可粘贴自己的 student.c。'; }
     finally { loading = false; }
   });
   editor.addEventListener('input', () => {
+    sync();
+    host.querySelector('[data-page-guess]').value = '';
+    host.querySelector('[data-live-trace]').replaceChildren();
     invalidate();
     try {
       localStorage.setItem(draftKey, editor.value);
@@ -238,7 +258,7 @@ export function mountDesign(host, verification, actions = {}) {
   const options = items => Object.entries(items).map(([v,label]) => `<option value="${v}">${label}</option>`).join('');
   const sizeOptions = options(Object.fromEntries(sizes.map(n => [n,kib(n)])));
   host.innerHTML = `<summary>自主实验 · 换一个申请尺寸，读数会怎样？</summary>
-    <p>选两组尺寸，只比较同一次运行、同一阶段的记录。每轮运行全部四种尺寸。先预测，再用自己的 student.c 采集，或选择历史记录练习。</p>
+    <p>先比较两种申请量，再固定尺寸改变步长。每轮实测四种尺寸，保存方案后可核对预测并导出图表。</p>
     <form>
       <div class="design-grid">
         <label>A 申请量<select name="a">${sizeOptions}</select></label>
@@ -253,6 +273,12 @@ export function mountDesign(host, verification, actions = {}) {
     </form>
     <p role="status"></p>
     <details class="design-editor" open><summary>编写或粘贴自己的 student.c</summary>
+      <p>保持 16 MiB 申请量，先每页写一次，再把步长改成 4 页。页号 1 没被循环选中时，还会驻留吗？</p>
+      <div class="design-grid">
+        <label>写入步长（同步到源码首行）<select data-step-pages><option value="1">每页</option><option value="2">每 2 页</option><option value="4">每 4 页</option><option value="8">每 8 页</option></select></label>
+        <label>预测第 1 轮 16 MiB 写完时，页号 1 的 Present 位<select data-page-guess><option value="">先想一想</option><option value="0">0 · 未驻留</option><option value="1">1 · 已驻留</option></select></label>
+      </div>
+      <p>页号从 0 开始。函数参数 <code>page_bytes</code> 是本轮的实际写入间隔，驱动已乘过步长。改完代码再选预测。</p>
       <label>实现 course_touch，只写本阶段新增位置
         <textarea data-code rows="13" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
       </label>
@@ -261,6 +287,7 @@ export function mountDesign(host, verification, actions = {}) {
       <button type="button" data-download-code>下载 student.c</button>
       <p data-code-status role="status">本机 Linux 隔离运行，Windows 使用 WSL2。每轮测四种尺寸，源码与报告保存在本机。</p>
     </details>
+    <section data-live-trace aria-live="polite"></section>
     <div class="design-command" hidden>
       <details><summary>备用方式 · 下载后在 Linux 或 Windows 运行</summary><p>在项目根目录运行下方对应平台的命令。下载后本页会自动查找同一份代码的新记录。使用默认输出目录，保持本页打开；也可在下方刷新判题记录。</p>
       <pre></pre></details>
@@ -299,7 +326,7 @@ export function mountDesign(host, verification, actions = {}) {
     if (run.disabled || !actions.run) return;
     changed();
     report = null;
-    const controls = [run, get('[data-code]'), get('[data-download-code]'), ...form.elements, command.querySelector('button')];
+    const controls = [run, get('[data-step-pages]'), get('[data-page-guess]'), get('[data-code]'), get('[data-download-code]'), ...form.elements, command.querySelector('button')];
     controls.forEach(c => { c.disabled = true; });
     message.textContent = '正在提交代码…';
     try {
@@ -379,20 +406,35 @@ export function mountDesign(host, verification, actions = {}) {
       });
       output.querySelector('button').addEventListener('click', () => {
         const explanation = output.querySelector('textarea').value.trim();
+        const panel = get('[data-live-trace]');
+        const trace = panel.querySelector('[data-trace-body]')?.innerHTML;
+        const comparison = panel.querySelector('[data-prior]')?.innerHTML;
+        const attachment = trace ? '<h2>所选学生程序页表实测</h2>' + trace + (comparison || '') : '';
         download('<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>VMObserve 自主实验</title>' +
-          '<style>body{margin:3em auto;max-width:800px;padding:1em;font:16px/1.7 system-ui;color:#142b50;overflow-wrap:anywhere}table{border-collapse:collapse;width:100%}th,td{padding:8px;border:1px solid #bfd3ea}th{background:#edf5ff}</style>' +
+          '<style>body{margin:3em auto;max-width:800px;padding:1em;font:16px/1.7 system-ui;color:#142b50;overflow-wrap:anywhere}table{border-collapse:collapse;width:100%}.table-wrap{overflow:auto}.trace-bar{height:6px;background:#e5edfa}.trace-bar span{display:block;height:100%;background:#2163d8}.trace-bar.minor span{background:#7854bf}th,td{padding:8px;border:1px solid #bfd3ea}th{background:#edf5ff}</style>' +
           '<h1>VMObserve · 自主实验对比</h1><p>' + (verification ? '界面验证' : '自主练习') +
-          ' · 仅核对预测与所选记录，不计成绩。</p>' + summary.replace('<details>', '<details open>') +
+          ' · 仅核对预测与所选记录，不计成绩。</p>' + summary.replace('<details>', '<details open>') + attachment +
           '<h2>我的解释与下一次复验</h2><p style="white-space:pre-wrap">' + esc(explanation || '未填写') + '</p></html>',
           'vmobserve-design.html', 'text/html');
       });
     } catch (err) { if (request === revision) output.textContent = err.message; }
   }
   command.querySelector('button').addEventListener('click', compare);
-  return (next, auto = false) => {
+  let previous = null;
+  return (next, auto = false, submitted = false) => {
     waiting = false;
     report = next;
     invalidate();
+    const series = verifiedSeries(next);
+    const live = submitted && series.length > 0;
+    const same = live && previous && previous.body === stripStep(code()) &&
+      previous.kernel === next.environment.kernel && previous.page === next.environment.page_bytes &&
+      previous.count === series.length;
+    mountTrace(get('[data-live-trace]'), next, live ? get('[data-page-guess]').value : '', same ? previous.series : null, live);
+    if (live) {
+      previous = {body:stripStep(code()), kernel:next.environment.kernel, page:next.environment.page_bytes,
+        count:series.length, series:series.map(c => ({...c, run_id:next.run_id}))};
+    }
     if (auto && plan) return compare();
   };
 }

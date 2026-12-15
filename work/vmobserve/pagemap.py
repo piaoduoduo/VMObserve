@@ -23,6 +23,14 @@ def _sampling_plan(suite, condition, sample, address):
         stride = {"write_all": 1, "write_quarter": 4,
                   "child_write": condition["cow_stride_pages"]}.get(phase, 0)
         written = {i: bool(stride and i % stride == 0) for i in range(8)}
+    elif suite == "course":
+        size = condition["requested_kib"] * 1024
+        n = (size + page - 1) // page
+        step = condition["step_pages"]
+        # malloc can return an unaligned pointer. The offset is constant
+        # because the stride is always a multiple of the base page size.
+        written = {i: i % step == 0 and i // step < sample["written_positions"]
+                   for i in (0, 1, step, n // 4, n // 2, n - 1) if i < n}
     elif suite == "thp":
         size = condition["region_bytes"]
         block = 2 * 1024 ** 2 // page
@@ -66,7 +74,7 @@ def _verify(event, sample, condition, suite, address):
         i = entry["page_index"]
         _require(type(i) is int and 0 <= i < pages and entry["vaddr"] == format(base + i * page, "x"),
                  "sentinel address differs from page index")
-        if entry.get("expected_written") is not None:
+        if suite == "course" or entry.get("expected_written") is not None:
             _require(entry["expected_written"] is written[i], "write mask differs from program action")
         word = entry["raw_hex"]
         _require(isinstance(word, str) and re.fullmatch(r"[0-9a-f]{16}", word), "invalid 64-bit raw word")

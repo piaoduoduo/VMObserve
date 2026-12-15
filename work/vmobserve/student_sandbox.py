@@ -18,9 +18,11 @@ def validate_submission(code, rounds):
     # splicing, directives, strings and arbitrary calls before invoking GCC.
     if any(ch in code for ch in ("\\", "\0", "?", "\r")):
         raise ValueError("请使用编辑器中的 C 函数模板，不支持转义或续行。")
-    body = re.sub(r"/\*.*?\*/|//[^\n]*", " ", code, flags=re.S)
+    # Only this exact, bounded first-line parameter is accepted.
+    program = re.sub(r"\A#define COURSE_STEP_PAGES [1248]\n", "", code)
+    body = re.sub(r"/\*.*?\*/|//[^\n]*", " ", program, flags=re.S)
     if re.search(r"[^A-Za-z0-9_ \t\n{}()\[\];,+*/%<>=!&|\-]|<%|%>|%:|<:|:>", body):
-        raise ValueError("只提交 course_touch 的定义，不要加入头文件、宏或字符串。")
+        raise ValueError("请保留 course_touch 定义，只允许首行的 COURSE_STEP_PAGES 设置为 1、2、4 或 8。")
     if not re.match(r"\s*static\s+size_t\s+course_touch\s*\(", body):
         raise ValueError("请保留模板开头的 static size_t course_touch 函数签名。")
     depth = 0

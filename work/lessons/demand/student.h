@@ -1,6 +1,6 @@
 /* Student task. This intentionally unfinished starter should FAIL the checks.
  * Fill in only the access loop. Do not change the probe or expected results.
- * memory points to the allocated block; page_bytes is the base page size.
+ * memory points to the allocated block; page_bytes is the byte stride, already scaled by the driver.
  * written is the previous count; limit is the cumulative target for this stage.
  * Write value 7 at each NEW page-sized position, then return the new count.
  * The caller guarantees 0 <= written <= limit <= ceil(bytes / page_bytes).

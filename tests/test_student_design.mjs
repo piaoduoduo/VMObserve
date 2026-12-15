@@ -1,10 +1,11 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import {codeStep, stripStep, withStep, verifiedSeries, traceChart, mountTrace} from '../work/vmobserve/web/student-trace.js';
 import {createHash} from 'node:crypto';
 import {validatePlan, compareDesign, designSummary, codeHash, mountDesign, watchStudentRun, runStudentCode} from '../work/vmobserve/web/student-design.js';
 
 test('one-click grading binds cancellation and report to this submission', async () => {
-  const report = {...record(), run_id:'r'};
+  const report = liveReport();
   report.sources['lessons/demand/student.h'] = await codeHash('draft');
   const job = {id:'j', status:'completed', new_run_ids:['local--r']};
   const request = async (path, options) => {
@@ -22,6 +23,11 @@ test('one-click grading binds cancellation and report to this submission', async
   const submit = () => runStudentCode('draft',2,fn => { stop = fn; },request,async () => {});
   assert.equal((await submit()).report,report);
   assert.deepEqual(await stop(),{id:'j'});
+  report.cases[0].data.condition.step_pages = 4;
+  await assert.rejects(submit,/步长/);
+  report.cases[0].data.condition.step_pages = 1;
+  report.cases[0].parameters.repeat = 2;
+  await assert.rejects(submit,/轮数/);
   report.status = job.status = 'failed';
   report.student_contract.status = 'compile_failed';
   assert.equal((await submit()).report.student_contract.status,'compile_failed');
@@ -46,6 +52,50 @@ const record = () => ({
     data:{condition:{requested_kib:size,page_bytes:4096,course_code:'student'},
       samples:[{phase:'write_all',mapping_present:true,rss_kib:rss,action_minor:0}]}
   }))
+});
+
+function liveReport(step = 1) {
+  const report = {...record(), run_id:'r'};
+  const template = report.cases[0];
+  report.cases = [1,256,1024,16384].flatMap(size => [1,2].map(repeat => ({
+    ...template,id:'c-'+size+'-'+repeat,parameters:{...template.parameters,requested_kib:size,repeat},
+    data:{condition:{...template.data.condition,probe_version:3,step_pages:step,requested_kib:size},
+      samples:['before_alloc','allocated','write_quarter','write_half','write_all','freed'].map((phase,i) =>
+        ({phase,address:'1010',mapping_present:true,rss_kib:4,action_minor:0,action_major:0,written_positions:i,
+          pagemap:{status:'available',pfn_access:'masked',entries:[{page_index:1,vaddr:'2000',expected_written:step===1 && i>1,
+            present:i>1,raw_hex:'8000000000000000',pfn:null}]}}))}
+  })));
+  return report;
+}
+
+test('stride changes source once and charts distinguish target, residency and unknown PFN', () => {
+  const original = 'static size_t course_touch';
+  const text = withStep(withStep(original,2),4);
+  assert.equal(codeStep(text),4);
+  assert.equal(stripStep(text),original);
+  assert.throws(() => withStep(original,3));
+  const report = liveReport(4), cases = verifiedSeries(report);
+  const html = traceChart(cases[0],1,'0');
+  assert.match(html,/实测为 1，与预测不同/);
+  assert.match(html,/权限受限/);
+  assert.match(html,/否<\/td><td>1/);
+  assert.match(html,/0x8000000000000000/);
+  assert.doesNotMatch(html,/NaN|Infinity|0xnull/);
+  const elements = new Map();
+  const host = {replaceChildren(){},querySelector(s){
+    if (!elements.has(s)) elements.set(s,{value:'0',addEventListener(k,fn){this[k]=fn;}});
+    return elements.get(s);
+  }};
+  mountTrace(host, report, '0', verifiedSeries(liveReport()).map(c => ({...c,run_id:'baseline'})));
+  assert.match(host.querySelector('[data-prior]').innerHTML,/baseline/);
+  assert.match(host.querySelector('[data-trace-body]').innerHTML,/c-16384-1/);
+  host.querySelector('[data-series]').value = '1';
+  host.querySelector('[data-series]').change();
+  assert.doesNotMatch(host.querySelector('[data-trace-body]').innerHTML,/你预测/);
+  cases[0].data.samples[4].pagemap = {status:'unavailable',entries:[]};
+  assert.match(traceChart(cases[0],1,'1'),/无法判定/);
+  report.integrity.status = 'failed';
+  assert.deepEqual(verifiedSeries(report),[]);
 });
 
 test('design compares by repeat, preserves zero, and uses the median of signed differences', () => {

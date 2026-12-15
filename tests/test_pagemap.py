@@ -49,6 +49,22 @@ def attach_cow(condition, samples, events):
 
 
 class PagemapTests(unittest.TestCase):
+    def test_course_unaligned_block_sparse_stride_and_corrupt_evidence(self):
+        condition = dict(page_bytes=PAGE, requested_kib=256, step_pages=4)
+        sample = dict(phase="write_quarter", role="parent", pid=42, written_positions=4)
+        row = event(sample, [0, 1, 4, 16, 32, 63], [True, False, True, False, False, False],
+                    [1, None, 3, None, None, None], "visible", 65)
+        def attach(record):
+            attach_pagemaps([record], [sample.copy()], condition, "course", [BASE + 16])
+        attach(row)
+        for field, value in (("raw_hex", "0000000000000000"), ("expected_written", False),
+                             ("vaddr", "10"), ("page_index", 1), ("pfn", "a")):
+            broken = copy.deepcopy(row)
+            broken["entries"][0][field] = value
+            with self.assertRaises(ValueError):
+                attach(broken)
+
+
     def test_zero_page_requires_all_sampled_frames_and_zero_values(self):
         legacy = Path(__file__).resolve().parent / "fixtures/legacy-run"
         case = next(c for c in load_run(legacy)["cases"] if c["suite"] == "baseline")

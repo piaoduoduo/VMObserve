@@ -117,7 +117,7 @@ const courseSteps = [
   { title: '申请完成，尚未写入', code: 'memory = malloc(size)', question: '申请了这么大空间，物理内存占用（RSS）会立刻涨这么多吗？', theory: 'malloc 返回了可用的虚拟地址，但操作系统此时大多只登记了映射范围。小块申请时，分配器写管理信息会先触碰第 1 页，所以有时能看到 4 KiB 的初始驻留。' },
   { title: '写入前四分之一', code: '每隔一页写 1 字节，累计写到 1/4', question: '往刚申请的内存里第一次写数据，RSS 和缺页数会怎么变？', theory: '首次写入尚未建立物理页映射的匿名虚拟页时，会触发次缺页异常（不读磁盘），内核趁此时分配一块清零的物理页框并建立页表映射。如果是 1 KiB 小块，因为所在页之前已经驻留，这里的缺页可以是 0。' },
   { title: '写到一半', code: '继续按页写入，累计写到 1/2', question: '接着往后面的新页写，RSS 和缺页是不是同步增长？', theory: '对照上一步看：这里“本步次缺页”记录这一步新发生的缺页增量，“相关映射 RSS”记录采样时的总物理驻留。' },
-  { title: '写完全部页位置', code: '按页写入剩余所有位置', question: '为什么测到的“相关映射 RSS”有时比申请的字节数还大？', theory: '因为 malloc 块可能和其他管理信息或对象共处同一段 VMA，RSS 统计的是整段映射的物理占用；而即使每页只写 1 字节，内核也是整页整页分配物理内存。' },
+  { title: '写完全部目标位置', code: '按步长写入剩余位置', question: '为什么测到的“相关映射 RSS”有时比申请的字节数还大？', theory: '因为 malloc 块可能和其他管理信息或对象共处同一段 VMA，RSS 统计的是整段映射的物理占用；而即使每页只写 1 字节，内核也是整页整页分配物理内存。' },
   { title: '释放之后', code: 'free(memory)', question: '调用 free 之后，原来那段映射一定会立刻从 smaps 里消失吗？', theory: 'free 只是把内存交还给用户态分配器。大块（mmap 分配）通常会立刻 munmap 归还内核；小块（brk 堆区）往往被分配器留在进程里给下次复用。记住释放后的指针千万不要再读写。' }
 ];
 
@@ -135,6 +135,10 @@ function renderCourse() {
   state.selected = Math.min(state.selected, cases.length - 1);
   state.phase = Math.min(Math.max(0,state.phase), courseSteps.length - 1);
   const c = cases[state.selected], step = courseSteps[state.phase], sample = c.data?.samples[state.phase];
+  const stride = c.data?.condition?.step_pages;
+  const action = stride && state.phase >= 2 && state.phase <= 4
+    ? '每 ' + stride + ' 页写 1 字节，累计完成 ' + ['¼','½','全部'][state.phase-2] + ' 目标位置'
+    : step.code;
   const sizes = new Map();
   for (const [i, item] of cases.entries()) {
     const size = item.parameters.requested_kib;
@@ -146,7 +150,7 @@ function renderCourse() {
   $('#content').innerHTML = `<section class="seq-reading focused-lesson"><header class="focus-intro"><small class="question-kicker">3.3 · 大小块对照</small><h1>申请多大，会怎样影响首次写入？</h1></header>
     <div class="lesson-conditions">${[...sizes].map(([size,i]) => `<button data-condition="${i}" aria-pressed="${i === state.selected}">${kib(size)}</button>`).join('')}</div>
     ${stepNavigation(courseSteps.map(s=>s.title), state.phase, 'data-course-step')}
-    <section class="seq-panel" id="sequence-result"><h2>${esc(step.title)}</h2><p><code>${esc(step.code)}</code></p><p>${esc(step.question)}</p>
+    <section class="seq-panel" id="sequence-result"><h2>${esc(step.title)}</h2><p><code>${esc(action)}</code></p><p>${esc(step.question)}</p>
     ${sample ? sampleReadings([['累计写入位置',sample.written_positions],['目标映射 RSS',sample.mapping_present ? kib(sample.rss_kib) : '无目标映射'],['本步次缺页',sample.action_minor]]) : missingReading()}
     <p>${esc(step.theory)}</p><details class="secondary-fold"><summary>查看这一步的原文</summary><div class="raw-links">${evidenceButtons(c,{phase:sample?.phase,stepLabel:step.title},['jsonl','smaps'])}</div></details>
     ${sample && !last ? `<p>${noteLink}</p>` : ''}${stepControls(state.phase, courseSteps.length, sample ? noteLink : '')}</section></section>`;

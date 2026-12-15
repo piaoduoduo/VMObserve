@@ -57,6 +57,13 @@ class ServerTests(unittest.TestCase):
         from vmobserve.student_sandbox import validate_submission
         code = (ROOT / "work/lessons/demand/student.h").read_text(encoding="utf-8")
         self.assertEqual(validate_submission(code, 1), code.encode())
+        for step in (1, 2, 4, 8):
+            draft = f"#define COURSE_STEP_PAGES {step}\n" + code
+            self.assertEqual(validate_submission(draft, 1), draft.encode())
+        for prefix in ("#define COURSE_STEP_PAGES 0", "#define COURSE_STEP_PAGES 16",
+                       "#define OTHER 1", "#define COURSE_STEP_PAGES 4\n#define COURSE_STEP_PAGES 2"):
+            with self.assertRaises(ValueError):
+                validate_submission(prefix + "\n" + code, 1)
         endpoint = self.base + "/api/student/run"
         body = dict(code=code, rounds=1)
         headers = {"X-VMObserve-Token": self.app.token, "Origin": self.base}
