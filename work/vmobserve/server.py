@@ -21,6 +21,7 @@ from .replay import load_run, read_evidence, recorded_environment, safe_child, v
 from .runner import WORK
 from .systems import LABS
 from .jobs import ACTIVE, ServiceLease
+from .student_sandbox import student_command, validate_submission
 
 WEB = Path(__file__).parent / "web"
 
@@ -193,6 +194,13 @@ class Workbench:
             if (report["integrity"]["status"] != "verified" or report["data_origin"] != "real_execution"
                     or not any(c["suite"] == "thp" for c in report["cases"])):
                 raise ValueError("recheck requires a verified v1 real execution; run a full experiment first")
+        return self._start_job(mode, options, parent, identifier, pattern, cow_fraction)
+
+    def start_student(self, code, rounds):
+        data = validate_submission(code, rounds)
+        return self._start_job("student", None, student=(data, rounds))
+
+    def _start_job(self, mode, options, parent=None, identifier=None, pattern=None, cow_fraction=None, student=None):
         with self.lock:
             if self.closing:
                 raise RuntimeError('服务正在退出，不能启动新采集')
@@ -208,9 +216,13 @@ class Workbench:
                     stamp += timedelta(microseconds=1)
                 else:
                     break
+            if student:
+                (folder / "student.c").write_bytes(student[0])
             self.job = {"id": folder.name, "status": "running", "mode": mode,
-                        "started_at": timestamp(), "target": self.executor, "parent": identifier,
+                        "started_at": timestamp(), "target": "student-isolated" if student else self.executor, "parent": identifier,
                         "pattern": pattern, "cow_fraction": cow_fraction if mode == "cow" else None}
+            if student:
+                self.job["rounds"] = student[1]
             write_json(folder / "job.json", self.job)
             self.cancel_event = threading.Event()
             self.worker = threading.Thread(target=self._worker, args=(folder, options, parent), daemon=True)
@@ -220,11 +232,13 @@ class Workbench:
     def _worker(self, folder, options, parent=None):
         prepared = False
         try:
-            command = self.command(options, parent, job_id=folder.name)
+            student = self.job["target"] == "student-isolated"
+            command = (student_command(folder, self.job["rounds"], self.roots["local"]) if student
+                       else self.command(options, parent, job_id=folder.name))
             prepared = True
-            result = execute(command, folder / "stdout.log", folder / "stderr.log", 1200,
+            result = execute(command, folder / "stdout.log", folder / "stderr.log", 190 if student else 1200,
                              cancel_event=self.cancel_event, state_path=folder / 'process.json', grace=24,
-                             heartbeat_stdin=os.name == 'nt' and self.executor == 'openeuler-vm')
+                             heartbeat_stdin=os.name == 'nt' and (student or self.executor == 'openeuler-vm'))
         except Exception as exc:
             result = {"status": "failed", "error": {"code": "job_start_failed", "message": str(exc)},
                       "cleanup": {"status": "pending" if prepared else "confirmed"}}
@@ -404,7 +418,7 @@ def handler_for(app):
                                       "reference": (WORK / "proj5-course/access_pattern.h").read_text(encoding="utf-8"),
                                       "worksheet": (WORK / "lessons/demand/WORKSHEET.md").read_text(encoding="utf-8")})
                 if path == "/api/config":
-                    return self.send({"token": app.token, "executor": app.executor, "host_system": platform.system()})
+                    return self.send({"token": app.token, "executor": app.executor, "host_system": platform.system(), "student_runner": "isolated-v1"})
                 if path == "/api/runs":
                     return self.send(app.catalog())
                 if path == "/api/job":
@@ -463,13 +477,17 @@ def handler_for(app):
             origin = self.headers.get("Origin")
             if origin and origin != f"http://{self.headers['Host']}":
                 return self.reject_post("cross-origin actions prohibited", 403)
-            if self.path not in ('/api/run', '/api/job/cancel', '/api/job/recover'):
+            if self.path not in ('/api/run', '/api/student/run', '/api/job/cancel', '/api/job/recover'):
                 return self.reject_post("not found", 404)
             try:
                 size = int(self.headers.get("Content-Length", "0"))
-                if not 0 < size < 4096:
+                if not 0 < size < (65536 if self.path == '/api/student/run' else 4096):
                     raise ValueError("invalid request length")
                 data = json.loads(self.rfile.read(size))
+                if self.path == '/api/student/run':
+                    if not isinstance(data, dict) or set(data) != {"code", "rounds"}:
+                        raise ValueError("仅接受 C 代码和轮数。")
+                    return self.send(app.start_student(data["code"], data["rounds"]), code=202)
                 if self.path == '/api/job/cancel':
                     return self.send(app.cancel(data.get('id')), code=202)
                 if self.path == '/api/job/recover':

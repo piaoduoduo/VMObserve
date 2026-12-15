@@ -48,7 +48,11 @@ python -B work/verify_submission.py
 
 ## 学生 C 编程实战
 
-学生另存模板、编辑 `course_touch`，在 Linux 运行 `python3 -B work/run_all.py --suite course --course-code student --student-source ./student.c --repeats 1`。自动判题通过后采集真实 RSS、次缺页和原文，3.3 课程笔记页可查看结果。步骤、环境配置和跨机收据见[学生任务单](work/lessons/demand/WORKSHEET.md)。收到学习笔记后，使用 `python -B work/verify_submission.py --worksheet vmobserve-learning-notes.json --records "完整运行目录"` 核对报告哈希、案例和引用阶段。
+Windows 安装 Python 3.10+ 并关联 .pyw 后，双击根目录的 [打开C编程实战.pyw](打开C编程实战.pyw)，或从已启动的本地服务进入 [C 编程实战](http://127.0.0.1:8765/lesson#student-design)。点“运行并判题”观察未完成模板的反馈，补全循环后再点一次。保存预测后可自动对比实测。源码和报告保存在本机任务目录和 work/runs。关闭网页后服务仍在本机运行，双击会复用。
+
+仅供个人在本机练习可信代码，禁止用作公共判题服务。只接受单个 course_touch 函数（16 KiB 以内，1–5 轮）。需要支持用户命名空间和挂载隔离的合并 /usr Linux，安装 GCC、Python 3.10+ 和 util-linux。Windows 选用课程 WSL2 或 Ubuntu，可用 VMOBSERVE_WSL_DISTRO 指定。隔离失败即停止，WSL 实测和 openEuler 验收请分开标注。
+
+手动复验时，学生另存模板、编辑 `course_touch`，在 Linux 运行 `python3 -B work/run_all.py --suite course --course-code student --student-source ./student.c --repeats 1`。自动判题通过后采集真实 RSS、次缺页和原文，3.3 课程笔记页可查看结果。步骤、环境配置和跨机收据见[学生任务单](work/lessons/demand/WORKSHEET.md)。收到学习笔记后，使用 `python -B work/verify_submission.py --worksheet vmobserve-learning-notes.json --records "完整运行目录"` 核对报告哈希、案例和引用阶段。
 
 2026-12-02 已完成冻结版本的异机复现验收：A/B 原始采集、自动判题、页面证据引用，以及可见 Edge 原生输入切换记录、保留默认下载保护的笔记导出与真实下载均通过。版本、运行编号、归档哈希与验收边界见[异机复现最终报告](docs/CROSS_MACHINE_REPRODUCTION_20261202.md)。
 

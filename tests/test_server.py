@@ -45,6 +45,27 @@ class ServerTests(unittest.TestCase):
         cls.server.server_close()
         cls.thread.join()
 
+    def test_student_endpoint_accepts_only_authenticated_bounded_exercise(self):
+        from vmobserve.student_sandbox import validate_submission
+        code = (ROOT / "work/lessons/demand/student.h").read_text(encoding="utf-8")
+        self.assertEqual(validate_submission(code, 1), code.encode())
+        endpoint = self.base + "/api/student/run"
+        body = dict(code=code, rounds=1)
+        headers = {"X-VMObserve-Token": self.app.token, "Origin": self.base}
+        for data, auth, expected in [
+                (body, {}, 403), (body, dict(headers, Origin="https://example.invalid"), 403),
+                (dict(body, output="other"), headers, 400), (dict(body, rounds=True), headers, 400),
+                (dict(body, rounds=6), headers, 400), (dict(body, code=code + "int x;"), headers, 400),
+                (dict(body, code="#include <stdio.h>\n" + code), headers, 400),
+                (dict(body, code=code.replace("return written;", "return other();")), headers, 400)]:
+            with self.assertRaises(HTTPError) as error:
+                urlopen(Request(endpoint, json.dumps(data).encode(), headers=auth))
+            self.assertEqual(error.exception.code, expected)
+        with patch.object(self.app, "start_student", return_value={"id":"job"}) as start:
+            with urlopen(Request(endpoint, json.dumps(body).encode(), headers=headers)) as response:
+                self.assertEqual(response.status, 202)
+            start.assert_called_once_with(code, 1)
+
     def test_classroom_review_page_and_assets_are_available(self):
         for route, marker in (("/practice-review", "课堂首答复核"),
                               ("/worksheet-archive.js", "mergeWorksheetArchive"),

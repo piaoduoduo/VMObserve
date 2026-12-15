@@ -1,4 +1,4 @@
-import { mountDesign, watchStudentRun } from './student-design.js';
+import { mountDesign, runStudentCode, watchStudentRun } from './student-design.js';
 import { directory, viewCases } from './curriculum.js';
 import { labels, loadOriginalPs, kib, table } from './ui.js';
 import { worksheetPage, mergeWorksheetArchive, matchWorksheetEvidence, worksheetBackupDrafts, worksheetBackupSchema, worksheetDraftId, worksheetHasDraft, worksheetHasText } from './worksheet-archive.js';
@@ -432,16 +432,38 @@ async function loadStudentLab() {
     picker.disabled = !records.length;
     if (records.length) picker.value = records.some(run => run.id === id) ? id : records[0].id;
   }
-  const watcher = watchStudentRun({list, read, notify, receive(records, item, report) {
+  function receive(records, item, report) {
     revision++;
     populate(records.filter(run => run.student_contract), item.id);
     result.innerHTML = studentResult(report, item.id);
     const passed = report.student_contract.status === 'passed' && report.status === 'completed';
     setDesignReport(report, passed);
-    notify(passed ? '新记录已通过判题，源码与下载文件一致。已保存方案时会自动对比。'
-      : '已找到与下载代码一致的新记录。请查看下方判题和采集结果。');
-  }});
+    const text = passed ? '判题通过，已核对源码。保存过预测方案时会自动对比。'
+      : report.student_contract.status === 'compile_failed' ? '编译失败，请展开下方编译诊断，修改后再运行。'
+      : report.student_contract.status === 'passed' ? '判题通过，但采集未全部通过，请查看下方记录。'
+      : '本次未通过，请根据下方第一项失败提示修改代码。';
+    notify(text);
+    return text;
+  }
+  const watcher = watchStudentRun({list, read, notify, receive});
   const setDesignReport = mountDesign($('#student-design'), verification, {
+    async run(code, rounds, onStart) {
+      watcher.stop();
+      revision++;
+      const disabled = picker.disabled;
+      picker.disabled = refresh.disabled = true;
+      result.replaceChildren();
+      setDesignReport(null);
+      notify('');
+      try {
+        const {id, report} = await runStudentCode(code, rounds, onStart);
+        const records = await list();
+        return receive(records, {id}, report);
+      } catch (err) {
+        picker.disabled = disabled;
+        throw err;
+      } finally { refresh.disabled = false; }
+    },
     download(text, rounds) {
       revision++;
       result.replaceChildren();

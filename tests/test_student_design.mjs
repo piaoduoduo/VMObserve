@@ -1,7 +1,40 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
-import {validatePlan, compareDesign, designSummary, codeHash, mountDesign, watchStudentRun} from '../work/vmobserve/web/student-design.js';
+import {validatePlan, compareDesign, designSummary, codeHash, mountDesign, watchStudentRun, runStudentCode} from '../work/vmobserve/web/student-design.js';
+
+test('one-click grading binds cancellation and report to this submission', async () => {
+  const report = {...record(), run_id:'r'};
+  report.sources['lessons/demand/student.h'] = await codeHash('draft');
+  const job = {id:'j', status:'completed', new_run_ids:['local--r']};
+  const request = async (path, options) => {
+    if (path === '/api/config') return {token:'token'};
+    if (path === '/api/job') return job;
+    if (path === '/api/report?id=local--r') return report;
+    assert.equal(options.headers['X-VMObserve-Token'],'token');
+    assert.equal(options.method,'POST');
+    if (path === '/api/job/cancel') return JSON.parse(options.body);
+    assert.equal(path,'/api/student/run');
+    assert.deepEqual(JSON.parse(options.body),{code:'draft',rounds:2});
+    return {id:'j'};
+  };
+  let stop;
+  const submit = () => runStudentCode('draft',2,fn => { stop = fn; },request,async () => {});
+  assert.equal((await submit()).report,report);
+  assert.deepEqual(await stop(),{id:'j'});
+  report.status = job.status = 'failed';
+  report.student_contract.status = 'compile_failed';
+  assert.equal((await submit()).report.student_contract.status,'compile_failed');
+  report.integrity.status = 'invalid';
+  await assert.rejects(submit,/核实/);
+  report.integrity.status = 'verified';
+  report.sources['lessons/demand/student.h'] = 'wrong';
+  await assert.rejects(submit,/核实/);
+  job.status = 'cancelled';
+  await assert.rejects(submit,/停止/);
+  job.id = 'another';
+  await assert.rejects(submit,/切换/);
+});
 
 const plan = {a:1, b:256, phase:'write_all', metric:'rss_kib', rounds:2, guess:'more', reason:'<b>预测</b>'};
 const record = () => ({

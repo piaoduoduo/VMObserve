@@ -155,6 +155,37 @@ export function watchStudentRun({list, read, notify, receive, schedule = setTime
   return {start, stop};
 }
 
+export async function runStudentCode(code, rounds, onStart, request = api,
+    pause = () => new Promise(resolve => setTimeout(resolve, 1000))) {
+  if (!code.trim()) throw Error('请先填写 course_touch。');
+  const digest = await codeHash(code);
+  const {token} = await request('/api/config');
+  const post = (url, data) => request(url, {method:'POST',
+    headers:{'Content-Type':'application/json','X-VMObserve-Token':token}, body:JSON.stringify(data)});
+  const {id} = await post('/api/student/run', {code, rounds});
+  if (!id) throw Error('未收到任务编号，请刷新判题记录。');
+  onStart(() => post('/api/job/cancel', {id}));
+  const deadline = Date.now() + 300000;
+  while (Date.now() < deadline) {
+    await pause();
+    const job = await request('/api/job');
+    if (job?.id !== id) throw Error('当前任务已切换，请刷新判题记录查看之前的结果。');
+    if (['running','cancelling','recovering'].includes(job.status)) continue;
+    if (job.status === 'cancelled') throw Error('已停止运行，修改后可再次提交。');
+    if (job.status === 'cleanup_pending') throw Error('上次任务仍需清理，请回到实验台检查任务状态。');
+    if (job.new_run_ids?.length !== 1) throw Error('未生成报告，请检查课程 WSL 或 Linux 环境是否支持隔离运行，并已安装 GCC。');
+    const key = job.new_run_ids[0];
+    const report = await request('/api/report?id=' + encodeURIComponent(key));
+    if (key !== 'local--' + report.run_id || report.data_origin !== 'real_execution'
+        || report.integrity?.status !== 'verified' || !report.student_contract
+        || report.sources?.[source] !== digest || report.status === 'running') {
+      throw Error('无法核实这份报告与本次代码一致，已停止自动对比。');
+    }
+    return {id:key, report};
+  }
+  throw Error('等候超时，请稍后刷新判题记录。');
+}
+
 function bindEditor(host, key, invalidate, onDownload) {
   const editor = host.querySelector('[data-code]');
   const message = host.querySelector('[data-code-status]');
@@ -218,19 +249,21 @@ export function mountDesign(host, verification, actions = {}) {
         <label>B 相对 A<select name="guess" required><option value="">请选择预测</option>${options(directions)}</select></label>
       </div>
       <label>为什么这样猜？<textarea name="reason" rows="2" maxlength="500" required placeholder="想一想，申请空间和实际写入分别会影响什么？"></textarea></label>
-      <button class="primary" type="submit">保存方案并生成命令</button>
+      <button class="primary" type="submit">保存预测方案（可选）</button>
     </form>
     <p role="status"></p>
-    <details class="design-editor"><summary>编写或粘贴自己的 student.c</summary>
+    <details class="design-editor" open><summary>编写或粘贴自己的 student.c</summary>
       <label>实现 course_touch，只写本阶段新增位置
         <textarea data-code rows="13" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
       </label>
+      <button type="button" class="primary" data-run-code>运行并判题</button>
+      <button type="button" data-stop-code hidden>停止运行</button>
       <button type="button" data-download-code>下载 student.c</button>
-      <p data-code-status role="status">只在本机编辑。网页不会执行代码，下载后请在实验环境运行。</p>
+      <p data-code-status role="status">本机 Linux 隔离运行，Windows 使用 WSL2。每轮测四种尺寸，源码与报告保存在本机。</p>
     </details>
     <div class="design-command" hidden>
-      <p>在项目根目录运行下方对应平台的命令。下载后本页会自动查找同一份代码的新记录。使用默认输出目录，保持本页打开；也可在下方刷新判题记录。</p>
-      <details><summary>Linux / Windows 运行命令</summary><pre></pre></details>
+      <details><summary>备用方式 · 下载后在 Linux 或 Windows 运行</summary><p>在项目根目录运行下方对应平台的命令。下载后本页会自动查找同一份代码的新记录。使用默认输出目录，保持本页打开；也可在下方刷新判题记录。</p>
+      <pre></pre></details>
       <button type="button">对比当前判题记录</button>
     </div><div class="design-output" aria-live="polite"></div>`;
   if (globalThis.location?.hash === '#student-design') host.open = true;
@@ -250,6 +283,38 @@ export function mountDesign(host, verification, actions = {}) {
     report = null;
     waiting = true;
     actions.download?.(text, plan?.rounds);
+  });
+  const run = get('[data-run-code]'), stop = get('[data-stop-code]');
+  const message = get('[data-code-status]');
+  let cancel = null;
+  stop.addEventListener('click', async () => {
+    if (!cancel) return;
+    const current = cancel;
+    stop.disabled = true;
+    message.textContent = '正在停止本次任务…';
+    try { await current(); }
+    catch { if (cancel === current) { stop.disabled = false; message.textContent = '停止请求失败，仍在等待判题结果。'; } }
+  });
+  run.addEventListener('click', async () => {
+    if (run.disabled || !actions.run) return;
+    changed();
+    report = null;
+    const controls = [run, get('[data-code]'), get('[data-download-code]'), ...form.elements, command.querySelector('button')];
+    controls.forEach(c => { c.disabled = true; });
+    message.textContent = '正在提交代码…';
+    try {
+      message.textContent = await actions.run(code(), Number(fields.namedItem('rounds').value), callback => {
+        cancel = callback;
+        stop.hidden = stop.disabled = false;
+        message.textContent = '正在隔离环境中编译和判题，通过后自动采集，请保持页面打开。';
+      });
+    } catch (err) {
+      message.textContent = err.message === 'An experiment is already running' ? '已有实验运行中，请等它结束后再试。' : err.message;
+    } finally {
+      cancel = null;
+      stop.hidden = true;
+      controls.forEach(c => { c.disabled = false; });
+    }
   });
   const apply = value => {
     plan = validatePlan(value);
@@ -291,7 +356,7 @@ export function mountDesign(host, verification, actions = {}) {
       if (request !== revision) return;
       const origin = !digest ? '未核对编辑器代码，以下仅为所选记录回放。'
         : digest === report.sources[source] ? '编辑器代码与这份记录的源码哈希一致。'
-        : '编辑器代码与实测源码不同。以下仅为所选记录回放，请下载当前代码重新采集后再核对。';
+        : '编辑器代码与实测源码不同。以下仅为所选记录回放，请点击“运行并判题”重新采集后再核对。';
       const summary = '<p><strong>' + origin + '</strong></p>' + readings;
       const noteKey = key + '-analysis-' + JSON.stringify([
         report.original_report_sha256, plan.a, plan.b, plan.phase, plan.metric, plan.rounds, plan.guess, plan.reason

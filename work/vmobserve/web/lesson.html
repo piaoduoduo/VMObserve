@@ -27,7 +27,9 @@
 
   <section class="course-intro" id="student-lab">
     <h2>C 编程实战 · 分阶段写入</h2>
-    <details id="student-design" class="secondary-fold"></details>
+    <p>第一次可以直接运行模板，看看哪一项没通过。再补全循环，从 written 开始，每隔 page_bytes 字节写入 7，直到达到 limit，返回累计写入数。</p>
+    <details id="student-design" class="secondary-fold" open></details>
+    <details><summary>备用方式 · 使用离线包或 openEuler 手动运行</summary>
     <p>试用包已带 <code>student.c</code>，直接在里面实现 <code>course_touch</code>。从仓库开始时，把 <code>work/lessons/demand/student.h</code> 复制为项目根目录下的 <code>student.c</code>。</p>
     <p>Windows 离线试用包可以双击 <code>03_运行C判题.cmd</code>。在 Linux 终端中可以运行以下命令。</p>
     <pre>python3 -B work/doctor.py --profile student
@@ -37,6 +39,7 @@ python3 -B work/run_all.py --suite course --course-code student --student-source
       <p>启动并配置好 openEuler 客体后，从项目根目录执行。</p>
       <pre>python work/doctor.py --profile vm --connect --guest-lab student
 .\work\vm.ps1 retest -StudentSource .\student.c --suite course --course-code student --repeats 1</pre>
+    </details>
     </details>
     <p>先核对空阶段、首次写入、保留前缀和不同步长。全部通过后，同一份源码会运行四种申请尺寸，采集 RSS、次缺页和原文。</p>
     <label for="student-run">判题记录</label>
