@@ -389,6 +389,21 @@ class ServerTests(unittest.TestCase):
                 urlopen(request)
             self.assertEqual(error.exception.code,409)
 
+    def test_rejected_actions_return_complete_errors_without_parsing_body(self):
+        for path, headers, code in (
+            ("/api/run", {}, 403),
+            ("/api/job/recover", {"X-VMObserve-Token": self.app.token, "Origin": "https://example.invalid"}, 403),
+            ("/unknown", {"X-VMObserve-Token": self.app.token}, 404),
+        ):
+            with self.subTest(path=path):
+                request = Request(self.base + path, data=b"not json", headers=headers)
+                with self.assertRaises(HTTPError) as error:
+                    urlopen(request)
+                with error.exception as response:
+                    self.assertEqual(response.code, code)
+                    self.assertTrue(json.load(response)["error"])
+        self.assertIsNone(self.app.job)
+
     def test_dns_rebinding_host_is_rejected(self):
         with self.assertRaises(HTTPError) as error:
             urlopen(Request(self.base + "/api/config", headers={"Host": "attacker.invalid"}))

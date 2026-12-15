@@ -440,14 +440,31 @@ def handler_for(app):
             except (ValueError, OSError, KeyError, TypeError, StopIteration) as exc:
                 return self.send({"error": str(exc) or "record not found"}, code=400)
 
+        def reject_post(self, message, code):
+            # Windows may reset a socket closed with unread request data, losing
+            # the HTTP error. Discard one small buffered body without parsing it.
+            self.close_connection = True
+            if not self.headers.get("Expect") and not self.headers.get("Transfer-Encoding"):
+                timeout = self.connection.gettimeout()
+                try:
+                    size = int(self.headers.get("Content-Length", "0"))
+                    if 0 < size < 4096:
+                        self.connection.settimeout(0.25)
+                        self.rfile.read1(size)
+                except (OSError, ValueError):
+                    pass
+                finally:
+                    self.connection.settimeout(timeout)
+            return self.send({"error": message}, code=code)
+
         def do_POST(self):
             if not self.allowed_host() or self.headers.get("X-VMObserve-Token") != app.token:
-                return self.send({"error": "invalid host or action token"}, code=403)
+                return self.reject_post("invalid host or action token", 403)
             origin = self.headers.get("Origin")
             if origin and origin != f"http://{self.headers['Host']}":
-                return self.send({"error": "cross-origin actions prohibited"}, code=403)
+                return self.reject_post("cross-origin actions prohibited", 403)
             if self.path not in ('/api/run', '/api/job/cancel', '/api/job/recover'):
-                return self.send({"error": "not found"}, code=404)
+                return self.reject_post("not found", 404)
             try:
                 size = int(self.headers.get("Content-Length", "0"))
                 if not 0 < size < 4096:
