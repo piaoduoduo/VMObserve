@@ -68,7 +68,7 @@ test('3.3 renders one persistent step bar at the first, middle and last phases',
     assert.match(content.innerHTML, /找映射大小和 RSS（smaps）/);
     assert.match(content.innerHTML, /本步写入位置<\/dt><dd>32,768 个/);
     assert.match(content.innerHTML, /本步进程次缺页<\/dt><dd>149 次/);
-    assert.match(content.innerHTML, /case=demand512-1&amp;phase=write_quarter#case-observation/);
+    assert.match(content.innerHTML, /case=demand512-1&amp;phase=write_quarter&amp;page=1#case-observation/);
     assert.match(content.innerHTML, /目标映射 RSS<\/dt><dd>131420 KiB/);
     assert.match(content.innerHTML, /匿名大页<\/dt><dd>128 MiB/);
     state.phase = 3;
@@ -158,9 +158,47 @@ test('3.3 follows the same virtual address and distinguishes absent, swapped, ma
   });
 });
 
+test('3.3 checks optional predictions after advancing, scoped to page, address, stage and run', () => {
+  withReplay((content, report) => {
+    let change;
+    const host = {addEventListener(event, callback) { if (event === 'change') change = callback; }};
+    document.querySelector = selector => selector === '#content' ? content
+      : selector === '#demand-page-tracker' ? host : null;
+    const render = (step, page = 32768) => {
+      Object.assign(state, {phase: step, trackedPage: page});
+      renderGroup3();
+      return content.innerHTML;
+    };
+    const predict = value => {
+      const key = content.innerHTML.match(/data-page-prediction="([^"]+)"/)[1];
+      change({target: {dataset: {pagePrediction: key}, value}});
+    };
+    assert.match(render(1), /下一步写到 ¼，#32768 会怎样/);
+    predict('11');
+    assert.doesNotMatch(render(1), /你预测/);
+    assert.match(content.innerHTML, /value="11" selected/);
+    assert.doesNotMatch(render(2, 1), /你预测/);
+    assert.match(render(2), /你预测 #32768 已驻留，已写到。本步已驻留，实验循环未写到。再看循环的写入范围/);
+    predict('11');
+    assert.match(render(3), /两项都与记录一致/);
+    assert.doesNotMatch(render(4), /data-page-prediction|你预测/);
+    assert.doesNotMatch(render(5), /data-page-prediction|你预测/);
+    render(1);
+    predict('');
+    assert.doesNotMatch(render(2), /你预测/);
+    const entries = report.cases[0].data.samples[3].pagemap.entries;
+    entries.find(e => e.page_index === 32768).vaddr = 'ffff';
+    assert.match(render(3), /无法核对两项预测/);
+    assert.doesNotMatch(content.innerHTML, /两项都与记录一致/);
+    state.report = structuredClone(report);
+    assert.doesNotMatch(render(3), /你预测/);
+  });
+});
+
 test('3.3 switching tracked page updates tracker in place without wiping replay notes or comparison', () => {
   const originalDocument = globalThis.document;
   const originalState = {...state};
+  const worksheet = {};
   let trackerClick = null;
   let focused = false;
   const trackerHost = {
@@ -172,7 +210,7 @@ test('3.3 switching tracked page updates tracker in place without wiping replay 
   };
   const content = {innerHTML: ''};
   globalThis.document = {
-    querySelector: selector => selector === '#content' ? content : selector === '#demand-page-tracker' ? trackerHost : null
+    querySelector: selector => selector === '#content' ? content : selector === '#demand-page-tracker' ? trackerHost : selector === '.lesson-note-action a' ? worksheet : null
   };
   try {
     const report = JSON.parse(readFileSync(new URL('../examples/20261126T124107.942264Z/report.json', import.meta.url), 'utf8'));
@@ -191,6 +229,7 @@ test('3.3 switching tracked page updates tracker in place without wiping replay 
     assert.doesNotMatch(trackerHost.innerHTML, /is-action-lit/);
     assert.match(trackerHost.innerHTML, /写到 ¼（当前）<\/span>\s*<strong[^>]*>Present = 1 · PFN 0x[\da-f]+<\/strong>\s*<span[^>]*>未包含实验写入位置/);
     assert.equal(focused, true);
+    assert.match(worksheet.href, /phase=write_quarter&page=32768#case-observation/);
     assert.match(content.innerHTML, /id="replay-notes"/);
     assert.match(content.innerHTML, /class="replay-comparison"/);
   } finally {
@@ -247,6 +286,48 @@ test('3.3 shows validated pairs side by side before the optional evidence, inclu
   }, '20261120T120355.446473Z');
 });
 
+test('3.3 requires an actual zero for a zero huge-page conclusion and rejects missing write counts', () => {
+  withReplay((content, report) => {
+    state.phase = 2;
+    const [off, on] = report.cases.map(item => item.data.samples[2]);
+    for (const invalid of [null, undefined, -1, '0']) {
+      on.huge_kib = invalid;
+      renderGroup3();
+      assert.match(content.innerHTML, /缺少有效的 AnonHugePages 读数/);
+      assert.doesNotMatch(content.innerHTML, /匿名大页驻留为 0 KiB/);
+    }
+    on.huge_kib = 0;
+    renderGroup3();
+    assert.match(content.innerHTML, /匿名大页驻留为 0 KiB/);
+    on.mapping_present = 'false';
+    renderGroup3();
+    assert.match(content.innerHTML, /至少一组未记录映射状态/);
+    assert.doesNotMatch(content.innerHTML, /匿名大页驻留为 0 KiB/);
+    delete off.count;
+    delete on.count;
+    renderGroup3();
+    assert.doesNotMatch(content.innerHTML, /class="policy-pair"/);
+    assert.match(content.innerHTML, /仅展示当前组/);
+  }, '20261120T120355.446473Z');
+});
+
+test('3.3 does not round partial residency to 100% or draw an impossible fraction', () => {
+  withReplay((content, report) => {
+    state.phase = 4;
+    const sample = report.cases[0].data.samples[4];
+    sample.rss_kib = sample.size_kib - 4;
+    renderGroup3();
+    assert.match(content.innerHTML, /已驻留 &gt; 99\.9%/);
+    sample.rss_kib += 4;
+    renderGroup3();
+    assert.match(content.innerHTML, /已驻留 100%/);
+    sample.rss_kib += 4;
+    renderGroup3();
+    assert.match(content.innerHTML, /RSS 超出目标映射大小/);
+    assert.doesNotMatch(content.innerHTML, /class="demand-visual-bar"/);
+  });
+});
+
 test('3.3 release reports absent, retained and controlled mappings without inventing an RSS of zero', () => {
   withReplay((content, report) => {
     state.phase = 5;
@@ -260,6 +341,16 @@ test('3.3 release reports absent, retained and controlled mappings without inven
     assert.match(content.innerHTML, /映射仍保留/);
     assert.match(content.innerHTML, /目标映射 RSS<\/dt><dd>4 KiB/);
     assert.doesNotMatch(content.innerHTML, /映射已撤销|释放后映射撤销|已释放归零/);
+    delete last.size_kib;
+    renderGroup3();
+    assert.match(content.innerHTML, /目标映射大小<\/dt><dd>—/);
+    assert.match(content.innerHTML, /目标映射 RSS<\/dt><dd>4 KiB/);
+    assert.doesNotMatch(content.innerHTML, /class="demand-visual-bar"/);
+    delete last.mapping_present;
+    renderGroup3();
+    assert.match(content.innerHTML, /未记录释放后的映射状态/);
+    assert.match(content.innerHTML, /目标映射 RSS<\/dt><dd>—/);
+    assert.doesNotMatch(content.innerHTML, /旧地址已无映射|映射已撤销|映射仍保留/);
   });
   withReplay(content => {
     state.phase = 5;
@@ -475,7 +566,7 @@ test('COW, THP and 3.2 prompts and takeaways stay grounded in measured evidence 
     Object.assign(state, {phase: 5});
     renderGroup3();
     assert.match(content.innerHTML, /class="tracker-spotlight"/);
-    assert.match(content.innerHTML, /映射已撤销/);
+    assert.match(content.innerHTML, /本轮 smaps 中旧地址已无映射/);
 
     // 验证 COW 父子共享/分裂流向图与页号大白话
     Object.assign(state, {id: 'example--20261126T123621.058829Z', report: realCow, tab: 'baseline', selected: 0, phase: 7});

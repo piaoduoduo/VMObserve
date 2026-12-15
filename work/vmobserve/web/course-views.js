@@ -2,7 +2,7 @@ import { $, state, labels, esc, kib, table, api, download, canCollect, demandCol
 import { newestReplay, viewCases, demandEnvironmentReplays, demandProcessCandidates } from './curriculum.js';
 import { demandPracticeEvidence, practiceAttemptSchema } from './practice-data.js';
 import { demandPairTimeline, demandMetricData, demandRepeatReadings, demandRepeatMetric, demandMeasurement, demandExerciseReadings, gradeDemandExercise } from './comparison-data.js';
-import { formatHex, normalizePagemap, parseHexBigInt, renderDemandPagemapPanel } from './pagemap-view.js';
+import { formatHex, demandPageTrace, renderDemandPagemapPanel } from './pagemap-view.js';
 import { buildCodeTrace, renderCodeTracePanel, renderOriginalLabBrief } from './code-trace.js';
 
 const lab31Return = '<a class="nav-link replay-return" href="/labs/3.1">← 返回 3.1 实验任务</a>';
@@ -121,9 +121,10 @@ const courseSteps = [
   { title: '释放之后', code: 'free(memory)', question: '调用 free 之后，原来那段映射一定会立刻从 smaps 里消失吗？', theory: 'free 只是把内存交还给用户态分配器。大块（mmap 分配）通常会立刻 munmap 归还内核；小块（brk 堆区）往往被分配器留在进程里给下次复用。记住释放后的指针千万不要再读写。' }
 ];
 
-function worksheetHref(c, sample) {
+function worksheetHref(c, sample, pageIndex = null) {
   const query = new URLSearchParams({run: state.id, case: c.id});
   if (sample?.phase) query.set('phase', sample.phase);
+  if (pageIndex !== null) query.set('page', pageIndex);
   if (new URLSearchParams(globalThis.location?.search || '').get('verification') === '1') query.set('verification', '1');
   return `/lesson?${query}#case-observation`;
 }
@@ -161,8 +162,8 @@ const demandActions = {
 };
 
 function demandRelease(sample) {
-  if (sample.mapping_present === true) return '映射仍保留，RSS 统计整段映射。';
-  if (sample.mapping_present === false) return '旧地址已无映射，RSS 无读数。';
+  if (sample.mapping_present === true) return '旧地址处映射仍保留，RSS 统计整段映射。';
+  if (sample.mapping_present === false) return '本轮 smaps 中旧地址已无映射，RSS 无读数。';
   return '未记录释放后的映射状态。';
 }
 
@@ -277,8 +278,8 @@ function demandTimeline(c, pair, activePhase) {
   if (state.report.integrity?.status !== 'verified' || state.report.data_origin !== 'real_execution') return '';
   const rows = demandPairTimeline(pair);
   if (!rows.length) return '';
-  const rss = sample => sample.mapping_present ? kib(sample.rss_kib) : '无目标映射';
-  const huge = sample => sample.mapping_present ? kib(sample.huge_kib) : '—';
+  const rss = sample => sample.mapping_present === false ? '无目标映射' : kib(demandMeasurement(sample, 'rss_kib'));
+  const huge = sample => kib(demandMeasurement(sample, 'huge_kib'));
   const csvUrl = url('/api/export', { id: state.id, format: 'demand-pair-csv', case: c.id });
   const repeat = c.parameters.repeat;
   if (!demandTimelineView || demandTimelineView.run !== state.id || demandTimelineView.repeat !== repeat) {
@@ -297,7 +298,7 @@ function demandTimeline(c, pair, activePhase) {
     <details class="secondary-fold"><summary>查看六阶段数据表</summary>
       ${table(['阶段', '禁用 RSS', '请求 RSS', '禁用大页量', '请求大页量', '禁用次缺页', '请求次缺页'],
         rows.map(({ phase, disabled, enabled }) => [demandActions[phase]?.[0] || phase, rss(disabled), rss(enabled),
-          huge(disabled), huge(enabled), disabled.action_minor, enabled.action_minor]),
+          huge(disabled), huge(enabled), demandMeasurement(disabled, 'action_minor'), demandMeasurement(enabled, 'action_minor')]),
         rows.findIndex(row => row.phase === activePhase))}
     </details>
     <div class="raw-links"><a class="btn-link" href="${esc(csvUrl)}" download>下载本轮两组 CSV</a></div>
@@ -507,12 +508,15 @@ function demandPolicyPanel(c, sample, rounds, practice, pair, matched) {
   const phase = sample?.phase || 'before_alloc';
   const readings = available.map(item => item.data?.samples.find(row => row.phase === phase));
   const policyName = item => item.parameters.thp_advice === 'off' ? '禁用大页建议' : '使用大页建议';
-  const observed = matched?.enabled.huge_kib;
+  const observed = demandMeasurement(matched?.enabled, 'huge_kib');
   const process = c.parameters.process_thp;
   const blocked = pair[1]?.data?.condition?.process_thp_disabled === 1 && pair[1]?.data?.policy?.result === 0;
   const interpretation = !pair.length ? '本轮缺组或存在重复策略案例，当前仅展示所选案例。'
     : !matched ? '本轮缺少通过校验的配对证据。可查看已有原文和各组状态。'
+    : [matched.disabled, matched.enabled].some(s => typeof s.mapping_present !== 'boolean')
+      ? '至少一组未记录映射状态，无法比较两组驻留量。'
     : !matched.disabled.mapping_present || !matched.enabled.mapping_present ? '本阶段至少一组缺少目标映射，驻留量无法配对。'
+    : observed === null ? '建议大页组缺少有效的 AnonHugePages 读数，无法判断本步是否使用了匿名大页。'
     : observed > 0 ? '使用大页建议组本步采到了匿名大页。对照缺页增量时，注意它是进程级计数。'
     : blocked ? '映射建议调用成功，进程级禁用读回为 1。本步的 AnonHugePages 实测为 0 KiB。'
     : '使用大页建议组在本步的匿名大页驻留为 0 KiB。可继续查看后续写入阶段。';
@@ -545,7 +549,7 @@ function demandPolicyPanel(c, sample, rounds, practice, pair, matched) {
     }))}
     <p>${esc(interpretation)}</p>
     </details>
-    ${!sample?.mapping_present ? '' : pair.length === 2 ? renderDemandPagemapPanel(sample, { pairSamples: readings, pairLabels: ['禁用大页建议', '使用大页建议'], caseRecord: pair[0], peerCaseRecord: pair[1], findings: state.report?.diagnosis?.findings }) : (sample ? renderDemandPagemapPanel(sample, { caseRecord: c, findings: state.report?.diagnosis?.findings }) : '')}
+    ${sample?.mapping_present !== true ? '' : matched ? renderDemandPagemapPanel(sample, { pairSamples: readings, pairLabels: ['禁用大页建议', '使用大页建议'], caseRecord: pair[0], peerCaseRecord: pair[1], findings: state.report?.diagnosis?.findings }) : (sample ? renderDemandPagemapPanel(sample, { caseRecord: c, findings: state.report?.diagnosis?.findings }) : '')}
     ${process && sample ? demandProcessPanel() : ''}
     ${demandTimeline(c, pair, phase)}
     ${demandRepeatReview(rounds, phase, c.parameters)}
@@ -576,7 +580,7 @@ function demandStepReadings(sample, previous) {
 }
 
 function demandExtraReadings(sample, previous) {
-  if (!sample.mapping_present) return '';
+  if (sample.mapping_present !== true) return '';
   const huge = demandMeasurement(sample, 'huge_kib');
   const previousHuge = demandMeasurement(previous, 'huge_kib');
   const rows = [['匿名大页', kib(huge), previousHuge !== null && huge > previousHuge
@@ -611,8 +615,10 @@ function renderDemandVisualBar(sample) {
   const rss = demandMeasurement(sample, 'rss_kib');
   const size = demandMeasurement(sample, 'size_kib');
   if (rss === null || !size) return '';
+  if (rss > size) return '<p class="integrity-warning">RSS 超出目标映射大小，请核对本步 smaps。</p>';
   const percent = rss / size * 100;
-  const pctLabel = percent === 0 ? '0%' : percent < 0.1 ? '< 0.1%' : Number(percent.toFixed(1)) + '%';
+  const pctLabel = percent === 0 ? '0%' : percent < 0.1 ? '< 0.1%'
+    : rss < size && percent > 99.9 ? '> 99.9%' : Number(percent.toFixed(1)) + '%';
   const huge = demandMeasurement(sample, 'huge_kib');
   return `<div class="demand-visual-bar" role="note" aria-label="目标映射的驻留比例">
     <div class="dvb-head"><strong>已驻留 ${esc(pctLabel)}</strong>
@@ -643,44 +649,61 @@ function renderStackVisualBar(sample, limitKib, outcome, isLast) {
   </div>`;
 }
 
-function renderDemandPageTrackerBody(samples, activePhase) {
-  const phaseSamples = [
-    ['allocated', '申请后'],
-    ['write_quarter', '写到 ¼'],
-    ['write_half', '写到 ½'],
-    ['write_all', '写完']
-  ].map(([phase, label]) => {
-    const sample = samples.find(item => item.phase === phase);
-    const pagemap = normalizePagemap(sample);
-    const entries = pagemap?.status === 'available'
-      ? pagemap.entries.map(entry => ({ ...entry, address: parseHexBigInt(entry.vaddr) }))
-      : [];
-    return { phase, label, entries, hugeKiB: sample?.huge_kib };
-  });
-  const baseEntries = phaseSamples.find(({ entries }) => entries.some(entry => entry.address !== null))
-    ?.entries.filter(entry => entry.address !== null);
-  if (!baseEntries?.length) return '';
+// Predictions live only for this replay. Keep them separate from saved answers.
+const pagePredictions = new WeakMap();
+const predictionChoices = [
+  ['00', '未驻留，未写到'], ['10', '已驻留，未写到'],
+  ['11', '已驻留，已写到'], ['01', '未驻留，已写到']
+];
 
-  const matchPage = (entries, page) => entries.find(entry =>
-    entry.page_index === page.page_index && entry.address === page.address);
-  const savedPage = baseEntries.find(entry => entry.page_index === state.trackedPage);
-  const selected = savedPage || baseEntries.find(entry => !entry.present && phaseSamples.some(({ entries }) =>
-    matchPage(entries, entry)?.present
-  )) || baseEntries[0];
+function pagePrediction(samples, trace, index) {
+  const current = trace.rows[index];
+  if (!current) return '';
+  const {page_index, vaddr} = trace.selected;
+  const guesses = pagePredictions.get(samples);
+  const key = stage => [page_index, vaddr, stage.phase].join(':');
+  const answer = guesses?.get(key(current));
+  const entry = current.entry;
+  let feedback = '';
+  if (answer) {
+    const guess = predictionChoices.find(([value]) => value === answer)[1];
+    let check = '同一地址的记录不完整，本步无法核对两项预测。';
+    if (typeof entry?.expected_written === 'boolean') {
+      const resident = (answer[0] === '1') === entry.present;
+      const written = (answer[1] === '1') === entry.expected_written;
+      check = resident && written ? '两项都与记录一致。'
+        : '本步' + (entry.present ? '已驻留' : '未驻留') + '，实验循环' +
+          (entry.expected_written ? '已写到' : '未写到') + '。' +
+          (!resident && written ? '再看 Present 位。' : resident ? '再看循环的写入范围。' : '分别核对 Present 位和写入范围。');
+    }
+    feedback = `<p class="tracker-feedback" role="status">你预测 #${page_index} ${guess}。${check}</p>`;
+  }
+  const next = trace.rows[index + 1];
+  if (!next || !entry) return feedback;
+  const saved = guesses?.get(key(next));
+  return feedback + `<label class="tracker-predict">下一步${next.label}，#${page_index} 会怎样？
+    <select data-page-prediction="${esc(key(next))}">
+      <option value="">先猜一猜（可跳过）</option>
+      ${predictionChoices.map(([value, label]) => `<option value="${value}"${saved === value ? ' selected' : ''}>${label}</option>`).join('')}
+    </select></label>`;
+}
+
+function renderDemandPageTrackerBody(samples, activePhase) {
+  const trace = demandPageTrace(samples, activePhase, state.trackedPage);
+  if (!trace) return '';
+  const {baseEntries, selected, rows: phaseSamples} = trace;
   state.trackedPage = selected.page_index;
 
   const pageLabel = entry => {
     const fallback = `第 ${entry.page_index} 页`;
-    return entry.label === fallback ? fallback : `#${entry.page_index} ${entry.label}`;
+    return entry.label === fallback ? humanPageName(entry) : `#${entry.page_index} ${entry.label}`;
   };
-  const revealedThrough = activePhase === 'freed' ? phaseSamples.length - 1
-    : phaseSamples.findIndex(item => item.phase === activePhase);
   const humanPageName = entry => `第 ${entry.page_index + 1} 页（编号 #${entry.page_index}）`;
   const activeIdx = phaseSamples.findIndex(item => item.phase === activePhase);
   const currentSample = activeIdx >= 0 ? phaseSamples[activeIdx] : null;
-  const currentEntry = currentSample ? matchPage(currentSample.entries, selected) : null;
+  const currentEntry = currentSample?.entry;
   const prevSample = activeIdx > 0 ? phaseSamples[activeIdx - 1] : null;
-  const prevEntry = prevSample ? matchPage(prevSample.entries, selected) : null;
+  const prevEntry = prevSample?.entry;
   const freedSample = samples.find(sample => sample.phase === 'freed');
 
   let spotlightHtml = '';
@@ -721,15 +744,13 @@ function renderDemandPageTrackerBody(samples, activePhase) {
     </div>`;
   } else if (activePhase === 'freed') {
     spotlightHtml = `<div class="tracker-spotlight" aria-live="polite">
-      ${freedSample.mapping_present === false ? '映射已撤销。' : esc(demandRelease(freedSample))}
+      ${esc(demandRelease(freedSample))}
       下方是释放前的驻留记录。</div>`;
   } else if (activeIdx >= 0) {
     spotlightHtml = '<p>这一步没有采到该地址的页表项。</p>';
   }
 
-  const timelineHtml = phaseSamples.map(({ phase, label, entries }, index) => {
-    const revealed = index <= revealedThrough;
-    const entry = revealed ? matchPage(entries, selected) : null;
+  const timelineHtml = phaseSamples.map(({ phase, label, revealed, entry }) => {
     const isNow = phase === activePhase;
     let stateText = revealed ? '该地址无采样' : '进入这一步后查看';
     let stateClass = '';
@@ -762,6 +783,7 @@ function renderDemandPageTrackerBody(samples, activePhase) {
         <div class="tracker-picks">${others.map(pick).join('')}</div></details>` : ''}
     </div>
     ${spotlightHtml}
+    ${pagePrediction(samples, trace, activeIdx)}
     <details class="tracker-history">
       <summary><span class="tracker-sub">当前跟踪 #${selected.page_index}</span> · 查看四次采样</summary>
       <div class="spot-title-row">
@@ -834,7 +856,7 @@ function renderMemorySteps(c, cases) {
     ? `<span class="status-badge ${outcome.signal ? 'is-danger' : 'is-ok'}">${esc(exitSummary)}</span>`
     : '';
   const reading = !step ? '' : demand ? ['allocated','write_quarter','write_all'].map((p,i) =>
-    ['申请后','写到 ¼','写完'][i] + ' RSS ' + kib(samples.find(s => s.phase === p)?.rss_kib)).join('，')
+    ['申请后','写到 ¼','写完'][i] + ' RSS ' + kib(demandMeasurement(samples.find(s => s.phase === p), 'rss_kib'))).join('，')
     : `栈上限 ${kib(c.parameters.limit_kib)}，最后采到第 ${samples.at(-1)?.count ?? '—'} 层，${outcome?.signal ? '终止信号 ' + outcome.signal : '退出码 ' + (outcome?.exit_code ?? '未记录')}`;
   const next = demand ? '<a class="btn-link primary" href="/#topic=baseline">继续 COW →</a>' : '<button type="button" class="primary" data-open-notes aria-controls="replay-notes">记下实验结果 →</button>';
   const runHint = `在${runTargetLabel()}重新采集，完成后对照两次读数。`;
@@ -842,7 +864,7 @@ function renderMemorySteps(c, cases) {
   const matched = controlled && sample ? demandPairTimeline(pair).find(row => row.phase === sample.phase) : null;
   const comparison = matched ? demandPairSummary(c, sample, pair, matched) : '';
   const pageTrackerHtml = demand && !controlled && sample ? renderDemandPageTracker(samples, sample.phase) : '';
-  const showTracker = sample?.mapping_present && sample.phase !== 'freed';
+  const showTracker = sample?.mapping_present === true && sample.phase !== 'freed';
   const codeTrace = buildCodeTrace(
     demand ? (controlled ? 'demand512-thp' : 'demand512') : 'stack',
     demand ? (sample?.phase || 'before_alloc') : stackStage,
@@ -904,19 +926,29 @@ function renderMemorySteps(c, cases) {
       ${values ? `<p class="detail-copy">释放前核对了 ${esc(values.checked.toLocaleString('zh-CN'))} 个位置，${esc(values.mismatches)} 处不一致。</p>` : ''}
       ${showTracker ? pageTrackerHtml : ''}
       ${step ? codePanel : ''}${raw}
-      ${demand && sample ? `<div class="lesson-note-action"><a class="note-inline-link" href="${esc(worksheetHref(c, sample))}">去做课内练习 →</a>
+      ${demand && sample ? `<div class="lesson-note-action"><a class="note-inline-link" href="${esc(worksheetHref(c, sample, pageTrackerHtml ? state.trackedPage : null))}">去做课内练习 →</a>
         ${last ? '<a class="note-inline-link" href="/labs/3.3?replay=stack">看栈增长 →</a>' : ''}</div>` : ''}
       ${practiceHtml || retry ? `<details class="secondary-fold memory-retry"${showTrial ? ' open' : ''}><summary>重新采集</summary>${practiceHtml}${retry}</details>` : ''}
       ${step ? stepControls(state.phase, steps.length, next) : ''}
     </section></section>`;
   if (pageTrackerHtml) {
     const trackerHost = $('#demand-page-tracker');
+    trackerHost?.addEventListener('change', ({target}) => {
+      const key = target.dataset.pagePrediction;
+      if (!key) return;
+      if (!pagePredictions.has(samples)) pagePredictions.set(samples, new Map());
+      const guesses = pagePredictions.get(samples);
+      if (predictionChoices.some(([value]) => value === target.value)) guesses.set(key, target.value);
+      else guesses.delete(key);
+    });
     trackerHost?.addEventListener('click', event => {
       const btn = event.target.closest('[data-track-page]');
       if (!btn) return;
       const historyOpen = trackerHost.querySelector('.tracker-history')?.open;
       state.trackedPage = Number(btn.dataset.trackPage);
       trackerHost.innerHTML = renderDemandPageTrackerBody(samples, sample.phase);
+      const worksheet = $('.lesson-note-action a');
+      if (worksheet) worksheet.href = worksheetHref(c, sample, state.trackedPage);
       if (historyOpen) trackerHost.querySelector('.tracker-history').open = true;
       trackerHost.querySelector('[aria-pressed="true"]')?.focus?.({ preventScroll: true });
     });

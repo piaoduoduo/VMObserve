@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createNotesStore} from '../work/vmobserve/web/notes-store.js';
-import {noteReplayPosition} from '../work/vmobserve/web/notes-library.js';
+import {noteReplayPosition, noteExperimentLabel} from '../work/vmobserve/web/notes-library.js';
 
 test('3.3 saved notes reopen the selected policy, repeat and step in either run order', () => {
   const cases = [[1, 'off'], [1, 'on'], [2, 'on'], [2, 'off']].map(([repeat, policy]) => ({
@@ -26,6 +26,18 @@ test('3.3 note links preserve the sampled page including page zero; old notes st
     assert.equal(target.get('page'), String(page_index));
   }
   assert.equal(noteReplayPosition(cases, evidence).has('page'), false);
+});
+
+test('3.3 note search and titles identify pages and separate the stack and THP cases', () => {
+  const label = (suite, parameters = {}, page_index) =>
+    noteExperimentLabel({topic: 'group3', cases: [{suite, parameters}], page_index});
+  assert.equal(label('demand512', {}, 0), '3.3 按需调页 · #0');
+  assert.equal(label('demand512', {}, 32768), '3.3 按需调页 · #32768');
+  assert.equal(label('demand512'), '3.3 按需调页');
+  assert.equal(label('demand512', {thp_advice: 'off'}), '3.3 大页对照');
+  assert.equal(label('demand512', {process_thp: 'disable'}), '3.3 进程开关');
+  assert.equal(label('stack'), '3.3 栈增长');
+  assert.equal(label('link-static'), '链接与栈');
 });
 
 class Storage {

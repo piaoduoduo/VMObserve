@@ -4,6 +4,17 @@ import {viewCases} from './curriculum.js';
 const names = {sequence: '三次 malloc', course: '按需分配', baseline: '写时复制', thp: '透明大页',
   group3: '链接与栈', group4: '进程与线程', systems: '同步、文件与设备', layout: '程序地址'};
 
+export function noteExperimentLabel(binding) {
+  const item = binding.cases?.[0];
+  if (binding.topic !== 'group3') return names[binding.topic] || binding.topic;
+  if (item?.suite === 'stack') return '3.3 栈增长';
+  if (item?.suite !== 'demand512') return names.group3;
+  if (item.parameters?.process_thp) return '3.3 进程开关';
+  if (item.parameters?.thp_advice) return '3.3 大页对照';
+  return Number.isSafeInteger(binding.page_index) && binding.page_index >= 0
+    ? '3.3 按需调页 · #' + binding.page_index : '3.3 按需调页';
+}
+
 async function replayURL(record) {
   const binding = record.evidence;
   if (!state.runs.some(run => run.id === binding.selected_record)) {
@@ -56,19 +67,19 @@ export function renderNoteLibrary(host, binding, store, restore, status) {
     return;
   }
   host.innerHTML = '<summary>已保存的笔记 <span class="note-count">' + records.length + '</span></summary>' +
-    '<label class="note-search">搜索笔记<input type="search" placeholder="实验、案例、预测或解释" aria-label="搜索已保存笔记"></label>' +
+    '<label class="note-search">搜索笔记<input type="search" placeholder="实验、页号（如 #32768）、案例或回答" aria-label="搜索已保存笔记"></label>' +
     '<label class="note-scope"><input type="checkbox">只看当前实验记录</label>' +
     '<p class="note-results" role="status"></p><div class="note-list"></div>';
   const query = host.querySelector('[type=search]'), scope = host.querySelector('[type=checkbox]');
   const draw = () => {
     const needle = query.value.trim().toLocaleLowerCase();
     const visible = records.filter(record => (!scope.checked || record.evidence.selected_record === binding.selected_record) &&
-      [names[record.evidence.topic], record.evidence.run_id, record.evidence.case_ids.join(' '),
+      [noteExperimentLabel(record.evidence), record.evidence.run_id, record.evidence.case_ids.join(' '),
         record.prediction, record.observation, record.explanation].join(' ').toLocaleLowerCase().includes(needle));
     host.querySelector('.note-results').textContent = records.length ? '找到 ' + visible.length + ' 条笔记。' : '还没有已保存笔记。写下回答后，点击“保存这一步的笔记”。';
     host.querySelector('.note-list').innerHTML = visible.slice(0, 100).map(record => {
       const b = record.evidence, same = b.key === binding.key;
-      return '<article class="note-card"><header><strong>' + esc(names[b.topic] || b.topic) + ' · 第 ' +
+      return '<article class="note-card"><header><strong>' + esc(noteExperimentLabel(b)) + ' · 第 ' +
         (b.step_index + 1) + ' 步</strong><time datetime="' + esc(record.saved_at) + '">' +
         esc(new Date(record.saved_at).toLocaleString('zh-CN', {hour12: false})) + '</time></header>' +
         '<p class="detail-copy">' + esc(b.case_ids.join('、')) + ' · ' + esc(b.run_id) + '</p>' +

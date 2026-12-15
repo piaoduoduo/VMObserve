@@ -319,6 +319,33 @@ def verify_process_file(path, roots):
                      for row in rebuilt["cases"]]}
 
 
+def verified_worksheet_page(case, phase, claimed, label):
+    """Re-read the actual page; neither a reported page number nor a true/1 match suffices."""
+    require(case["suite"] == "demand512" and not case["parameters"].get("thp_advice")
+            and phase in ("allocated", "write_quarter", "write_half", "write_all")
+            and isinstance(claimed, dict) and type(claimed.get("page_index")) is int,
+            f"{label}: invalid tracked page")
+    anchor = None
+    for sample in case["data"]["samples"]:
+        pm = sample.get("pagemap") or {}
+        entries = pm.get("entries", []) if pm.get("status") == "available" and sample.get("mapping_present") else []
+        if entries and anchor is None:
+            anchor = entries
+        if sample["phase"] == phase:
+            break
+    else:
+        raise ValueError(f"{label}: tracked page stage missing")
+    index = claimed["page_index"]
+    selected = [e for e in entries if e["page_index"] == index]
+    original = [e for e in anchor or [] if e["page_index"] == index]
+    require(len(selected) == len(original) == 1 and selected[0]["vaddr"] == original[0]["vaddr"],
+            f"{label}: tracked page missing or address changed")
+    actual = {field: selected[0][field] for field in ("page_index", "vaddr", "present", "swapped", "expected_written")}
+    require(claimed == actual and all(type(claimed[k]) is type(v) for k, v in actual.items()),
+            f"{label}: tracked page reading mismatch")
+    return actual
+
+
 def verify_worksheet_file(path, roots):
     notes = json.loads(path.read_text(encoding="utf-8-sig"), object_pairs_hook=unique_json_object)
     require(isinstance(notes, dict) and notes.get("schema_version") in
@@ -382,6 +409,8 @@ def verify_worksheet_file(path, roots):
                 "rss_kib": sample.get("rss_kib") if sample.get("mapping_present") else None,
                 "action_minor": sample.get("action_minor"),
                 "action_major": sample.get("action_major")}
+        if "tracked_page" in evidence:
+            row["tracked_page"] = verified_worksheet_page(case, phase, evidence["tracked_page"], label)
         return row
 
     for index, note in enumerate(records, 1):

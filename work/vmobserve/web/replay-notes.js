@@ -2,6 +2,7 @@ import { state, esc, kib, demandPair, download } from './ui.js';
 import { viewCases } from './curriculum.js';
 import { createNotesStore, noteFields } from './notes-store.js';
 import { renderNoteLibrary } from './notes-library.js';
+import { demandPageEvidence } from './pagemap-view.js';
 import { learningReport } from './learning-report.js';
 
 const verification = new URLSearchParams(location.search).get('verification') === '1';
@@ -117,8 +118,13 @@ export function renderReplayNotes() {
   if (!binding || state.tab === 'evidence') return;
   const draft = store.getDraft(binding);
   // Changing the tracked page keeps the draft mounted. Take its position when saving.
-  const currentEvidence = () => document.querySelector('#demand-page-tracker')
-    ? {...binding, replay_url: location.href, page_index: state.trackedPage} : binding;
+  const currentEvidence = () => {
+    if (!document.querySelector('#demand-page-tracker')) return binding;
+    const item = selectedCases()[0];
+    const phase = binding.cases[0].samples[0]?.phase;
+    const trace = demandPageEvidence(item.data.samples, phase, state.trackedPage);
+    return {...binding, replay_url: location.href, page_index: state.trackedPage, page_trace: trace};
+  };
   const stack = binding.cases.find(item => item.stage === 'outcome' && item.suite === 'stack');
   const stackSummary = stack ? `栈上限 ${kib(stack.parameters.limit_kib)} · 最后采到第 ${stack.samples[0]?.count ?? '—'} 层 · ${
     stack.outcome.signal ? '终止信号 ' + stack.outcome.signal : '退出码 ' + stack.outcome.exit_code}` : '';
@@ -135,7 +141,9 @@ export function renderReplayNotes() {
     '<button data-note-action="export">导出全部笔记</button>' +
     '<button data-note-action="import">导入笔记</button><input class="note-file" type="file" accept=".json,application/json" hidden></div>' +
     '<p class="note-status" role="status" aria-live="polite"></p><button data-note-action="undo-restore" hidden>撤销这次草稿替换</button>' +
-    (focusReport ? '<p class="detail-copy">想把这一步写进课程报告？导出 HTML 可带走你的回答、本步读数和证据出处。打开文件复查后，再补上自己的分析。</p><div class="notes-report">' +
+    (focusReport ? '<p class="detail-copy">想把这一步写进课程报告？导出 HTML 可带走你的回答、本步读数和证据出处。' +
+      (document.querySelector('#demand-page-tracker') ? '报告还会列出所选页截至本步的驻留和写入记录。' : '') +
+      '打开文件复查后，再补上自己的分析。</p><div class="notes-report">' +
       (prior.length ? '<label>一并导出已保存的 3.2 笔记<select class="prior-note"><option value="">只导出本步</option>' +
         prior.map((record, index) => '<option value="' + index + '">' +
           esc(record.evidence.case_ids.join('、') + ' · 第 ' + (record.evidence.step_index + 1) +

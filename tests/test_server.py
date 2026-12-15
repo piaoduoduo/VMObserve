@@ -256,6 +256,24 @@ class ServerTests(unittest.TestCase):
             self.assertEqual(draft["sample_count"], 6)
             self.assertNotIn("stage_readings", draft)
             self.assertNotIn("prediction", saved)
+            page = {"page_index": 32768, "vaddr": "7feb7d1aa000", "present": True,
+                    "swapped": False, "expected_written": False}
+            notes["records"][0]["evidence"] = {**evidence, "tracked_page": page}
+            write_json(file, notes)
+            checked = verify_worksheet_file(file, [renamed])
+            self.assertEqual(checked["bindings"][0]["tracked_page"], page)
+            for change in ({"page_index": 0}, {"page_index": True}, {"vaddr": "ffff"},
+                           {"present": 1}, {"swapped": True}, {"expected_written": True}):
+                with self.subTest(change=change):
+                    notes["records"][0]["evidence"] = {**evidence, "tracked_page": {**page, **change}}
+                    write_json(file, notes)
+                    with self.assertRaisesRegex(ValueError, "tracked page"):
+                        verify_worksheet_file(file, [renamed])
+            for phase in (None, "before_alloc", "write_half", "freed"):
+                notes["records"][0]["evidence"] = {**evidence, "phase": phase, "tracked_page": page}
+                write_json(file, notes)
+                with self.assertRaisesRegex(ValueError, "tracked page"):
+                    verify_worksheet_file(file, [renamed])
             for field, value, message in (
                 ("case_id", "unknown-case", "case id not found"),
                 ("phase", "unknown-stage", "stage not found"),

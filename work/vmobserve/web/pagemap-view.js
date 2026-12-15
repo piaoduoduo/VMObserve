@@ -47,9 +47,10 @@ export function normalizePagemap(sample) {
   const rawEntries = Array.isArray(pm.entries) ? pm.entries : [];
   const pfnAccess = pm.pfn_access || 'not_applicable';
   const entries = rawEntries
-    .filter(item => item && Number.isInteger(item.page_index) && item.page_index >= 0)
+    .filter(item => item && Number.isSafeInteger(item.page_index) && item.page_index >= 0
+      && typeof item.present === 'boolean' && !(item.present && item.swapped === true))
     .map(item => {
-      const present = Boolean(item.present);
+      const present = item.present;
       const pfnBig = present && pfnAccess === 'visible' ? parseHexBigInt(item.pfn) : null;
       const validPfn = pfnBig !== null && pfnBig > 0n ? pfnBig.toString(16) : null;
       return {
@@ -59,7 +60,7 @@ export function normalizePagemap(sample) {
         expected_written: typeof item.expected_written === 'boolean' ? item.expected_written : null,
         raw_hex: item.raw_hex ? String(item.raw_hex).trim().replace(/^0x/i, '').toLowerCase() : null,
         present,
-        swapped: Boolean(item.swapped),
+        swapped: item.swapped === true,
         soft_dirty: typeof item.soft_dirty === 'boolean' ? item.soft_dirty : null,
         file_shared: typeof item.file_shared === 'boolean' ? item.file_shared : null,
         pfn: validPfn
@@ -88,6 +89,49 @@ export function normalizePagemap(sample) {
     present_count: presentCount,
     swapped_count: swappedCount,
     entries: effectiveAccess === 'visible' ? entries : entries.map(e => ({ ...e, pfn: null }))
+  };
+}
+
+// A page number alone cannot establish continuity across samples. Anchor the
+// trace at the first readable stage and require the same virtual address.
+const demandStages = [
+  ['allocated', '申请后'], ['write_quarter', '写到 ¼'],
+  ['write_half', '写到 ½'], ['write_all', '写完']
+];
+
+export function demandPageTrace(samples, activePhase, pageIndex) {
+  const through = activePhase === 'freed' ? demandStages.length - 1
+    : demandStages.findIndex(([phase]) => phase === activePhase);
+  if (through < 0) return null;
+  const stages = demandStages.map(([phase, label], index) => {
+    const revealed = index <= through;
+    const sample = revealed ? samples.find(item => item.phase === phase) : null;
+    const pm = sample?.mapping_present === false ? null : normalizePagemap(sample);
+    const entries = pm?.status === 'available'
+      ? pm.entries.filter(entry => parseHexBigInt(entry.vaddr) !== null) : [];
+    return {phase, label, revealed, entries, hugeKiB: sample?.huge_kib};
+  });
+  const baseEntries = stages.find(stage => stage.entries.length)?.entries;
+  if (!baseEntries) return null;
+  const selected = baseEntries.find(entry => entry.page_index === pageIndex)
+    || baseEntries.find(entry => entry.page_index === 1) || baseEntries[0];
+  const address = parseHexBigInt(selected.vaddr);
+  const rows = stages.map(({entries, ...stage}) => ({
+    ...stage, entry: entries.find(entry => entry.page_index === selected.page_index
+      && parseHexBigInt(entry.vaddr) === address) ?? null
+  }));
+  return {baseEntries, selected, rows};
+}
+
+export function demandPageEvidence(samples, phase, pageIndex) {
+  const trace = demandPageTrace(samples, phase, pageIndex);
+  if (!trace || trace.selected.page_index !== pageIndex) return null;
+  return {
+    vaddr: trace.selected.vaddr,
+    rows: trace.rows.filter(row => row.revealed).map(({phase, label, entry}) => ({
+      phase, label, present: entry?.present ?? null, swapped: entry?.swapped ?? null,
+      expected_written: entry?.expected_written ?? null
+    }))
   };
 }
 
@@ -225,13 +269,13 @@ export function inspectDemandPagemap(sample, context = null) {
   } else if (pm.swapped_count) {
     verdict = `本步有 ${pm.present_count} 个抽样页驻留，${pm.swapped_count} 个已换出。换出的页没有可比较的驻留页帧号。`;
   } else if (pm.present_count === 0) {
-    verdict = `抽样的 ${pm.sampled_count} 个哨兵虚拟页 Present 位全部为 0——Linux 只登记了虚拟区间，尚未分配物理页帧。`;
+    verdict = `本次抽样的 ${pm.sampled_count} 页 Present 位全部为 0。只能据此判断这些页采样时未驻留，整段映射的驻留量请看 RSS。`;
   } else if (!guard.blocked && written.length && unwritten.length && writtenPresent === written.length && unwrittenAbsent === unwritten.length) {
     verdict = `这一步，已写的 ${written.length} 个抽样页都是 Present = 1，未写的 ${unwritten.length} 个都是 Present = 0。`;
   } else if (pm.present_count === pm.sampled_count) {
     verdict = `抽样的 ${pm.sampled_count} 个哨兵页 Present 位已全部为 1（均已建立物理页表映射）。`;
   } else {
-    verdict = `本步 ${pm.sampled_count} 个哨兵页中已有 ${pm.present_count} 页 Present = 1，其余 ${pm.sampled_count - pm.present_count} 页尚未建立物理映射。`;
+    verdict = `本步 ${pm.sampled_count} 个哨兵页中已有 ${pm.present_count} 页 Present = 1，其余 ${pm.sampled_count - pm.present_count} 页采样时未驻留。`;
   }
 
   // 案例本身通过校验、仅因整轮（如原版 malloc 首尾页/大页覆盖）未按纯按需确认时，保留本步客观读数并附注整轮边界
@@ -926,6 +970,7 @@ export function pagemapReportSummary(sample) {
   if (!info) return null;
   if (info.status === 'unmapped') return '无目标映射（未采样）';
   if (info.status !== 'available') return `不可读（${info.reason || info.status}）`;
+  if (!info.sampled_count) return '没有可用的抽样页读数';
   const pfnLabel = info.pfn_access === 'visible' ? 'PFN 可见' : info.pfn_access === 'masked' ? 'PFN 已屏蔽' : '无驻留页';
   const hugeVerified = info.huge_blocks.some(b => b.status === 'contiguous_2mib_verified');
   return `${info.present_count}/${info.sampled_count} 哨兵页 Present=1 · ${pfnLabel}${hugeVerified ? ' · 抽样 PFN 符合 2 MiB 对齐关系' : ''}`;

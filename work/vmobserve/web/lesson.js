@@ -1,6 +1,6 @@
 import { directory, viewCases } from './curriculum.js';
 import { labels, loadOriginalPs, kib, table } from './ui.js';
-import { mergeWorksheetArchive, matchWorksheetEvidence, worksheetBackupDrafts, worksheetBackupSchema, worksheetDraftId, worksheetHasDraft, worksheetHasText } from './worksheet-archive.js';
+import { worksheetPage, mergeWorksheetArchive, matchWorksheetEvidence, worksheetBackupDrafts, worksheetBackupSchema, worksheetDraftId, worksheetHasDraft, worksheetHasText } from './worksheet-archive.js';
 
 const $ = s => document.querySelector(s);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -16,6 +16,7 @@ const fields = {prediction: '#prediction', explanation: '#explanation', result_n
 const notes = {records: [], drafts: {}};
 let report, identifier, selectedCase;
 let draftId = 'unbound';
+let trackedIndex = null;
 let syncObservation = () => {};
 let importedEvidence = null, restoreBackup = null;
 
@@ -68,7 +69,9 @@ function studentEvidenceAvailable(report, c) {
 function binding() {
   const c = selectedCase;
   if (!c) return null;
+  const tracked = worksheetPage(c, $('#lesson-phase')?.value, trackedIndex);
   return {
+    ...(tracked ? {tracked_page: tracked} : {}),
     selected_record: identifier,
     run_id: report.run_id,
     case_id: c.id,
@@ -110,6 +113,12 @@ async function loadObservation() {
   selectedCase = c;
   draftId = nextDraft;
   showDraft(notes.drafts[draftId]);
+  if (c.suite === 'demand512' && !c.parameters.thp_advice) {
+    const page = query.get('page');
+    const requested = page === null ? notes.drafts[draftId]?.evidence?.tracked_page?.page_index
+      : /^\d+$/.test(page) ? Number(page) : null;
+    if (Number.isSafeInteger(requested) && requested >= 0) trackedIndex = requested;
+  }
   $('#provenance').textContent = (report.data_origin === 'real_execution' ? '实测回放' : '保存的记录') + ' · ' + (report.environment?.distribution?.PRETTY_NAME || report.environment?.system || '系统未记录');
   showCase(c);
   bindObservationEvidence(c, query.get('phase'));
@@ -164,12 +173,14 @@ async function openWorksheet(evidence, phase = evidence.phase) {
   persist();
   const query = new URLSearchParams({run: id, case: evidence.case_id});
   if (phase) query.set('phase', phase);
+  if (evidence.tracked_page) query.set('page', evidence.tracked_page.page_index);
   if (verification) query.set('verification', '1');
   location.assign('/lesson?' + query + '#case-observation');
 }
 
 function restoreWorksheetDraft(value) {
-  restoreBackup = {...formValues(), phase: $('#lesson-phase')?.value || ''};
+  restoreBackup = {...formValues(), phase: $('#lesson-phase')?.value || '', trackedIndex};
+  trackedIndex = value.evidence?.tracked_page?.page_index ?? null;
   showDraft(value);
   $('#lesson-phase').value = value.evidence?.phase || value.phase || '';
   syncObservation();
@@ -200,7 +211,7 @@ function renderWorksheetLibrary() {
   $('#worksheet-entries').innerHTML = records.length ? records.map(({record, index}) => {
     const evidence = record.evidence;
     const same = evidence && worksheetDraftId(evidence) === draftId;
-    return `<article class="note-card"><p><strong>${esc(evidence?.case_id || '旧笔记')}</strong> · ${esc(evidence?.phase || '整组六步')}</p>
+    return `<article class="note-card"><p><strong>${esc(evidence?.case_id || '旧笔记')}</strong> · ${esc(evidence?.phase || '整组六步')}${evidence?.tracked_page ? ' · #' + esc(evidence.tracked_page.page_index) : ''}</p>
       <p class="detail-copy">${esc(evidence?.run_id)} · ${esc(record.saved_at)}</p>
       ${worksheetTextPreview(record)}
       <div class="actions">${evidence ? `<button data-worksheet-open="${index}">打开对应案例</button>` : ''}
@@ -237,6 +248,7 @@ $('#undo-worksheet-restore').addEventListener('click', () => {
   const previous = restoreBackup;
   restoreBackup = null;
   showDraft(previous);
+  trackedIndex = previous.trackedIndex;
   $('#lesson-phase').value = previous.phase;
   syncObservation();
   persist();
@@ -270,7 +282,11 @@ $('#worksheet-file').addEventListener('change', async event => {
     $('#undo-worksheet-restore').hidden = true;
     if (activeRestored) {
       showDraft(notes.drafts[draftId]);
-      if (selectedCase) { $('#lesson-phase').value = notes.drafts[draftId].phase; syncObservation(); }
+      if (selectedCase) {
+        trackedIndex = notes.drafts[draftId].evidence?.tracked_page?.page_index ?? null;
+        $('#lesson-phase').value = notes.drafts[draftId].phase;
+        syncObservation();
+      }
     }
     importedEvidence = merged.evidence;
     $('#open-imported').hidden = !importedEvidence;
@@ -457,6 +473,19 @@ function bindObservationEvidence(c, requestedPhase) {
     const position = new URLSearchParams({run: identifier, topic, case: caseIndex});
     const selected = phases.indexOf(picker.value);
     position.set('step', Math.max(0, selected));
+    const citation = $('#worksheet-page');
+    const tracked = worksheetPage(c, picker.value, trackedIndex);
+    citation.hidden = trackedIndex === null;
+    if (tracked) {
+      position.set('page', tracked.page_index);
+      const state = tracked.present ? '已驻留' : tracked.swapped ? '已换出' : '未驻留';
+      const written = tracked.expected_written === null ? '写入范围未记录'
+        : tracked.expected_written ? '实验循环已写到' : '实验循环尚未写到';
+      citation.textContent = `本步引用 #${tracked.page_index}（0x${tracked.vaddr}）。Present = ${Number(tracked.present)}，${state}。过程记录显示${written}。`;
+    } else if (trackedIndex !== null) {
+      citation.textContent = selected < 0 ? '对照整组六步时不引用单页。选一个采样阶段可核对 #' + trackedIndex + '。'
+        : '本步未采到 #' + trackedIndex + ' 的同地址页表项，回答只引用阶段数据。';
+    }
     link.href = replayRoot + '#' + position;
     link.textContent = selected >= 0 ? '打开这一步的回放与 smaps' : '打开本组回放与 smaps';
     $('#worksheet-back').href = link.href;
@@ -487,6 +516,8 @@ function bindObservationEvidence(c, requestedPhase) {
     page.searchParams.set('case', c.id);
     if (picker.value) page.searchParams.set('phase', picker.value);
     else page.searchParams.delete('phase');
+    if (trackedIndex !== null) page.searchParams.set('page', trackedIndex);
+    else page.searchParams.delete('page');
     window.history.replaceState(null, '', page);
     return sync();
   };
@@ -499,6 +530,7 @@ function showCase(c) {
   const size = c.parameters.requested_kib ?? c.data.condition.bytes / 1024;
   const names = ['申请前', '申请后', '写到 ¼', '写到 ½', '写完', '释放后'];
   $('#case-observation').innerHTML = `<h3>${kib(size)} 分批写入</h3>
+    <p id="worksheet-page" class="detail-copy" aria-live="polite" hidden></p>
     <label>回答引用哪一步 <select id="lesson-phase"><option value="">对照整组六步</option>${c.data.samples.map((s,i) => `<option value="${esc(s.phase)}">${names[i]}</option>`).join('')}</select></label>
     <div class="table-wrap"><table><thead><tr><th>阶段</th><th>累计写入位置</th><th>目标映射 RSS</th><th>本步次缺页</th></tr></thead>
     <tbody>${c.data.samples.map((s,i) => `<tr><td>${names[i]}</td><td>${s.phase === 'freed' ? '—' : esc(s.written_positions ?? s.count)}</td><td>${s.mapping_present ? kib(s.rss_kib) : '无目标映射'}</td><td>${s.action_minor}</td></tr>`).join('')}</tbody></table></div>`;

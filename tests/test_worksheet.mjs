@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
+import {readFileSync} from 'node:fs';
 import {renderCourse} from '../work/vmobserve/web/course-views.js';
 import {state} from '../work/vmobserve/web/ui.js';
 
@@ -239,6 +240,37 @@ test('worksheet preserves phase, isolates attempts and offers explicit legacy re
     assert.match(element('#import-status').textContent, /本次未导入/);
     assert.equal(store.get(key + '-ui-test'), before);
     globalThis.localStorage.setItem = write;
+
+    const actual = JSON.parse(readFileSync(new URL('../examples/20261126T124107.942264Z/report.json', import.meta.url)));
+    const demand = actual.cases[0];
+    cases.push({...demand, id: 'course-tracker', integrity: 'verified'});
+    await open('tracker', 'write_quarter&page=32768', true);
+    assert.equal(element('#worksheet-page').hidden, false);
+    assert.match(element('#worksheet-page').textContent, /#32768.*Present = 1.*尚未写到/);
+    assert.match(element('#worksheet-back').href, /step=2&page=32768$/);
+    element('#prediction').value = '同页跟踪';
+    element('#save-record').listeners.click();
+    const savedPage = () => JSON.parse(store.get(key + '-ui-test')).records.at(-1).evidence.tracked_page;
+    assert.deepEqual(savedPage(), {page_index: 32768, vaddr: '7feb7d1aa000',
+      present: true, swapped: false, expected_written: false});
+    await open('tracker', '', true);
+    assert.match(element('#worksheet-back').href, /step=2&page=32768$/);
+    element('#lesson-phase').value = 'write_half';
+    await element('#lesson-phase').listeners.change();
+    assert.match(element('#worksheet-page').textContent, /#32768.*Present = 1.*已写到/);
+    assert.match(element('#worksheet-back').href, /step=3&page=32768$/);
+    element('#save-record').listeners.click();
+    assert.equal(savedPage().expected_written, true);
+    element('#lesson-phase').value = 'freed';
+    await element('#lesson-phase').listeners.change();
+    assert.match(element('#worksheet-page').textContent, /回答只引用阶段数据/);
+    element('#save-record').listeners.click();
+    assert.equal(savedPage(), undefined);
+    await open('tracker', 'allocated&page=0', true);
+    assert.match(element('#worksheet-back').href, /step=1&page=0$/);
+    await open('tracker', 'allocated&page=777', true);
+    assert.match(element('#worksheet-page').textContent, /未采到 #777/);
+    assert.doesNotMatch(element('#worksheet-back').href, /page=/);
   } finally {
     for (const [name, value] of Object.entries(globals)) {
       if (value === undefined) delete globalThis[name];

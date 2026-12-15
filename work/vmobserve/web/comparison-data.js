@@ -7,13 +7,14 @@ export function demandPairTimeline(pair) {
   const uniqueOff = new Set(off.map(sample => sample.phase));
   if (byPhase.size !== on.length || uniqueOff.size !== off.length) return [];
   const rows = off.map(disabled => ({phase: disabled.phase, disabled, enabled: byPhase.get(disabled.phase)}));
-  return rows.every(({disabled, enabled}) => enabled && enabled.count === disabled.count) ? rows : [];
+  return rows.every(({phase, disabled, enabled}) => typeof phase === 'string' && phase && enabled
+    && Number.isSafeInteger(disabled.count) && disabled.count >= 0 && enabled.count === disabled.count) ? rows : [];
 }
 
 export function demandMeasurement(sample, metric) {
   if (!sample) return null;
   if (metric === 'count' ? sample.phase === 'freed' :
-    metric !== 'action_minor' && !sample.mapping_present) return null;
+    metric !== 'action_minor' && sample.mapping_present !== true) return null;
   const value = sample[metric];
   return Number.isFinite(value) && value >= 0 ? value : null;
 }

@@ -1,10 +1,12 @@
 import test from 'node:test';
+import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
 
 import {
   formatHex,
   parseHexBigInt,
   normalizePagemap,
+  demandPageEvidence,
   checkHugePageContiguity,
   inspectDemandPagemap,
   compareCowPagemap,
@@ -35,6 +37,45 @@ function makeEntry(pageIndex, { present = true, pfn = null, expectedWritten = nu
     pfn: present ? pfn : null
   };
 }
+
+test('3.3 exports the selected B page up to this step, keeping Present and loop coverage separate', () => {
+  const report = JSON.parse(readFileSync(new URL('../examples/20261126T124107.942264Z/report.json', import.meta.url), 'utf8'));
+  const {samples} = report.cases[0].data;
+  const render = phase => learningReport([{evidence: {
+    topic: 'group3', step_index: samples.findIndex(s => s.phase === phase), page_index: 32768,
+    page_trace: demandPageEvidence(samples, phase, 32768),
+    cases: [{suite: 'demand512', samples: [samples.find(s => s.phase === phase)]}]
+  }}]);
+  const quarter = render('write_quarter');
+  assert.match(quarter, /跟踪抽样页 #32768/);
+  assert.match(quarter, /0x7feb7d1aa000/);
+  assert.match(quarter, /申请后<\/th><td>Present = 0<\/td><td>未写到/);
+  assert.match(quarter, /写到 ¼<\/th><td>Present = 1<\/td><td>未写到/);
+  assert.doesNotMatch(quarter, /写到 ½|写完<\/th>|1afaa/);
+  assert.match(render('write_half'), /写到 ½<\/th><td>Present = 1<\/td><td>已写到/);
+  const freed = render('freed');
+  assert.match(freed, /释放后旧地址处的映射<\/dt><dd>未找到映射/);
+  assert.equal((freed.match(/scope="row"/g) || []).length, 4);
+  assert.equal(demandPageEvidence(samples, 'before_alloc', 32768), null);
+  assert.equal(demandPageEvidence(samples, 'write_half', 777), null);
+});
+
+test('3.3 ignores future and mismatched addresses and never converts malformed Present to a reading', () => {
+  const sample = (phase, entry) => ({phase, pagemap: {status:'available', entries:[entry]}});
+  const zero = makeEntry(0, {present: false, expectedWritten: false});
+  const samples = [sample('allocated', zero),
+    sample('write_quarter', {...zero, vaddr: 'ffff', present: true}),
+    sample('write_half', {...zero, vaddr: '0x00' + zero.vaddr, swapped: true}),
+    sample('write_all', {...zero, present: 'false'})];
+  const trace = demandPageEvidence(samples, 'freed', 0);
+  assert.deepEqual(trace.rows.map(r => r.present), [false, null, false, null]);
+  assert.deepEqual(trace.rows.map(r => r.swapped), [false, null, true, null]);
+  assert.equal(demandPageEvidence(samples.slice(1), 'allocated', 0), null);
+  for (const present of [null, undefined, 0, 1, 'true', 'false']) {
+    assert.equal(demandPageEvidence([sample('allocated', {...zero, present})], 'allocated', 0), null);
+  }
+  assert.equal(demandPageEvidence([sample('allocated', {...zero, present:true, swapped:true})], 'allocated', 0), null);
+});
 
 test('an unaligned malloc allocation uses actual virtual 2 MiB boundaries', () => {
   const entries = [0, 1, 2].map((i) => {

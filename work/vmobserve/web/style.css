@@ -2723,6 +2723,17 @@ body:has(.sequence-tutorial, .focused-lesson) .dataset-pill { padding: 4px 10px;
 .memory-lesson .policy-pair .row-active { background: #eff6ff; }
 .memory-lesson .demand-policy { margin-top: 10px; }
 .tracker-spotlight { margin: 10px 0 8px; }
+.tracker-predict {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px 10px;
+  margin: 8px 0;
+  color: var(--ink);
+  font-size: 14px;
+}
+.tracker-predict select { padding: 5px 8px; max-width: 100%; font: inherit; }
+.tracker-feedback { margin: 8px 0; color: var(--accent-hover); font-size: 14px; }
 .spot-title-row {
   display: flex;
   align-items: center;

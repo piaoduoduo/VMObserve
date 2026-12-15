@@ -18,6 +18,24 @@ const report = () => ({original_report_sha256: evidence.report_sha256, run_id: e
     integrity: 'verified', validation: {status: 'passed'}, parameters: {repeat: 2, requested_kib: 256, course_code: 'student'},
     data: {samples: [{phase: 'write_half'}]}}]});
 
+test('worksheet checks the sampled address and both readings against the original stage', () => {
+  const source = report();
+  const page = {page_index: 0, vaddr: 'abc000', present: true, swapped: false, expected_written: false};
+  const item = source.cases[0];
+  item.suite = 'demand512';
+  item.data.samples[0].pagemap = {status: 'available', entries: [page]};
+  const check = tracked_page => matchWorksheetEvidence(source, {...evidence, tracked_page});
+  assert.equal(check(page), item);
+  for (const change of [{page_index: 1}, {present: false}, {vaddr: 'abc001'}, {expected_written: true}]) {
+    assert.throws(() => check({...page, ...change}), /页号、地址或读数/);
+  }
+  for (const change of [{page_index: true}, {present: 1}, {vaddr: '<tag>'}, {swapped: true}]) {
+    assert.throws(() => check({...page, ...change}), /不完整/);
+  }
+  item.data.samples[0].pagemap.status = 'unavailable';
+  assert.throws(() => check(page), /页号、地址或读数/);
+});
+
 test('existing v1 course exports restore their own case and phase, without modifying the input', () => {
   const local = empty(), file = archive();
   const result = mergeWorksheetArchive(local, file, 'learner_notes');

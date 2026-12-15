@@ -1,3 +1,5 @@
+import {demandPageTrace} from './pagemap-view.js';
+
 // Course worksheet archives retain the original evidence; importing never rebinds an answer.
 export const worksheetBackupSchema = 'vmobserve.worksheet-backup/v1';
 export const worksheetFields = ['prediction', 'explanation', 'result_notes', 'own_trial', 'extension'];
@@ -19,9 +21,31 @@ export function worksheetHasText(value) {
   return worksheetFields.some(field => typeof value?.[field] === 'string' && value[field].trim());
 }
 
+// Rebuild a citation from the selected stage. Never substitute a different
+// sampled page when reopening an old link or when a stage lacks pagemap.
+export function worksheetPage(c, phase, index) {
+  if (c?.suite !== 'demand512' || c.parameters?.thp_advice ||
+      !Number.isSafeInteger(index) || index < 0) return null;
+  const trace = demandPageTrace(c.data.samples, phase, index);
+  if (trace?.selected.page_index !== index) return null;
+  const entry = trace.rows.find(row => row.phase === phase)?.entry;
+  if (!entry) return null;
+  const {page_index, vaddr, present, swapped, expected_written} = entry;
+  return {page_index, vaddr, present, swapped, expected_written};
+}
+
 function validateEvidence(evidence) {
   if (!object(evidence) || !name(evidence.run_id) || !name(evidence.case_id) || !hash(evidence.report_sha256)
       || (evidence.phase !== null && !phases.has(evidence.phase))) fail();
+  if ('tracked_page' in evidence) {
+    const page = evidence.tracked_page;
+    if (!object(page) || !['allocated', 'write_quarter', 'write_half', 'write_all'].includes(evidence.phase)
+        || !Number.isSafeInteger(page.page_index) || page.page_index < 0
+        || typeof page.vaddr !== 'string' || !/^[a-f0-9]{1,16}$/.test(page.vaddr)
+        || typeof page.present !== 'boolean' || typeof page.swapped !== 'boolean'
+        || (page.present && page.swapped)
+        || (page.expected_written !== null && typeof page.expected_written !== 'boolean')) fail();
+  }
   if ('selected_record' in evidence) {
     const id = evidence.selected_record;
     if (typeof id !== 'string' || !id.includes('--') || !name(id)) fail();
@@ -158,6 +182,10 @@ export function matchWorksheetEvidence(report, evidence) {
   }
   if (evidence.phase !== null && c.data.samples.filter(sample => sample.phase === evidence.phase).length !== 1) {
     throw new Error('原报告中找不到笔记引用的阶段。');
+  }
+  if (evidence.tracked_page && stable(worksheetPage(c, evidence.phase, evidence.tracked_page.page_index))
+      !== stable(evidence.tracked_page)) {
+    throw new Error('笔记引用的页号、地址或读数与原报告不一致。');
   }
   return c;
 }
