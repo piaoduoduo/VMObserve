@@ -1,4 +1,4 @@
-import { $, state, esc, kib, table, stepNavigation, stepControls, sampleReadings, runTargetLabel, canCollect } from './ui.js';
+import { $, state, esc, kib, table, stepNavigation, stepControls, sampleReadings, runTargetLabel, canCollect, sequenceBlocker, replayOriginLabel, environmentNote, api } from './ui.js';
 import { buildCodeTrace, renderCodeTracePanel, renderActionSyncBanner, renderStepPrompt, renderStepTakeaway, renderOriginalLabBrief } from './code-trace.js';
 
 const BLOCK_SIZES = ['1 KiB', '256 KiB', '1 MiB'];
@@ -551,8 +551,88 @@ function comparisonReadings(data) {
       <p>这 ${peak.count} 个块涉及 ${peak.related_vma_count} 段映射，整段 RSS 合计 ${kib(peak.related_rss_kib)}。释放后，${esc(retained)}。</p>`;
 }
 
+// Bind the prediction to verified data from the same three allocation sizes.
+export function addressSnapshot(report, c) {
+  if (report?.data_origin !== 'real_execution' || report.integrity?.status !== 'verified'
+      || c?.suite !== 'sequence' || c.integrity !== 'verified' || c.status !== 'completed'
+      || c.validation?.status !== 'passed' || !report.cases.includes(c)) return null;
+  const peak = c.data?.samples?.[3], addresses = c.data?.allocations;
+  if (peak?.phase !== 'alloc_1MiB' || peak.blocks?.length !== 3 || addresses?.length !== 3) return null;
+  const hex = value => typeof value === 'string' && /^[0-9a-f]+$/i.test(value);
+  const regions = [];
+  for (const [i, block] of peak.blocks.entries()) {
+    const m = block.mapping;
+    if (block.requested_bytes !== BLOCK_SIZE_KIB[i] * 1024 || block.address !== addresses[i]
+        || ![m?.start, m?.end, block.address].every(hex)) return null;
+    const [lo, hi, p] = [m.start, m.end, block.address].map(n => BigInt('0x' + n));
+    if (p < lo || p >= hi) return null;
+    regions.push(lo.toString(16) + '–' + hi.toString(16));
+  }
+  return {addresses, regions, shared: regions[1] === regions[2]};
+}
+
+export async function historicalTrial(current, c, runs, guess, read) {
+  const first = addressSnapshot(current, c);
+  if (!first) throw Error('当前记录不足以核对三个指针。');
+  for (const item of runs) {
+    if (item.group !== 'example' || item.status !== 'completed' || item.environment_issue
+        || !item.suites?.includes('sequence') || item.run_id === current.run_id) continue;
+    let report;
+    try { report = await read(item.id); } catch { continue; }
+    if (report?.run_id !== item.run_id || report.status !== 'completed' || !Array.isArray(report.cases)) continue;
+    const cases = report.cases.filter(row => row.suite === 'sequence');
+    for (const [index, sample] of cases.entries()) {
+      const other = addressSnapshot(report, sample);
+      if (!other) continue;
+      const changed = other.addresses.filter((a, i) => BigInt('0x' + a) !== BigInt('0x' + first.addresses[i])).length;
+      const link = '/#' + new URLSearchParams({run:item.id, topic:'sequence', case:index, step:3});
+      return '<p><strong>' + (guess === other.shared ? '预测与实测一致' : '再看一次区间边界') +
+        '</strong> · 历史实测对比，本次没有启动新进程。</p>' +
+        table(['指针','当前地址','另一轮地址','另一轮所在区间（十六进制）'],
+          other.addresses.map((address,i) => ['p' + (i + 1), ptr(first.addresses[i]), ptr(address), other.regions[i]])) +
+        '<p>三个指针中有 ' + changed + ' 个地址发生变化。p2 和 p3 在当前记录中' +
+        (first.shared ? '共段' : '分属两段') + '，在另一轮中' + (other.shared ? '共段' : '分属两段') +
+        '。判断依据是同一轮的映射起止地址，不能只看指针数值有没有变化。</p>' +
+        esc(environmentNote(current.environment, report.environment)) +
+        '<br><small>当前 ' + esc(current.run_id) + ' / ' + esc(c.id) + ' · 对照 ' + esc(item.run_id) + ' / ' + esc(sample.id) +
+        '</small><p><a class="nav-link" href="' + link + '">到对照记录第④步，点 p2 和 p3 核对映射 →</a></p>';
+    }
+  }
+  throw Error('没有找到另一份通过核验的 3.2 实测。请检查随包 examples 是否完整。');
+}
+
+function historyQuestion(c) {
+  if (!addressSnapshot(state.report, c)) return '';
+  return `<section class="address-trial history-trial">
+    <h3>换一次运行，p2 和 p3 会落在同一段映射吗？</h3>
+    <p>先预测，再查看另一份历史实测。对照两行区间，检查起点 ≤ 指针 &lt; 终点。</p>
+    <div class="practice-action"><button data-guess-region="same">我猜在同一段</button>
+      <button data-guess-region="apart">我猜在不同段</button></div>
+    <div role="status"></div></section>`;
+}
+
+function bindHistory(c) {
+  const panel = $('.history-trial');
+  if (!panel) return;
+  const output = panel.querySelector('[role=status]');
+  const buttons = panel.querySelectorAll('[data-guess-region]');
+  for (const button of buttons) button.addEventListener('click', async () => {
+    buttons.forEach(b => { b.disabled = true; });
+    output.textContent = '正在核验对照记录…';
+    try {
+      output.innerHTML = await historicalTrial(state.report, c, state.runs, button.dataset.guessRegion === 'same',
+        id => api('/api/report?id=' + encodeURIComponent(id)));
+      panel.querySelector('.practice-action').textContent = '你的预测：' + button.textContent;
+    } catch (err) {
+      output.textContent = err.message;
+      buttons.forEach(b => { b.disabled = false; });
+    }
+  });
+}
+
 function addressTrial(c) {
-  if (!canCollect(state.config)) return '';
+  const reason = sequenceBlocker(state.config);
+  if (reason) return '<p class="detail-copy">' + esc(reason) + ' 历史记录仍可核对。</p>';
   const trial = state.sequenceTrial;
   const current = trial?.run === state.id && trial.caseId === c.id ? trial : null;
   const before = state.report.data_origin === 'real_execution' && c.integrity === 'verified' ? c.data?.allocations : null;
@@ -607,8 +687,8 @@ function renderComparison(c, readings, codePanel = '') {
     ${renderStepPrompt(...(STEP_PROMPTS[5] || []))}
     ${codePanel}
     ${conclusionTakeaways(c.data)}
-    <p>${canCollect(state.config) ? '点下方按钮采一组新指针，或在自己的 Linux 环境中运行。' : '展开下方的双终端步骤，在自己的 Linux 环境中采一组新指针。'}用新地址逐一核对「起点 ≤ 指针 &lt; 终点」。</p>
     ${addressTrial(c)}
+    ${historyQuestion(c)}
     <details class="secondary-fold"><summary>对照示例的五步完整数据表</summary>${readings}</details>
     ${reproduction()}
     <p class="detail-copy">想换另一份历史记录检验判断？<a class="nav-link" href="/#${new URLSearchParams({ run: state.id, topic: 'evidence' })}">去原始证据查看或切换记录 →</a></p>
@@ -671,7 +751,7 @@ export function renderSequence() {
       ${codePanel}${unavailableReading(c, cases)}${stepControls(state.phase, 6)}</section>`;
   }
   content.innerHTML = `<section class="malloc-lesson seq-reading sequence-tutorial">
-    <header class="focus-intro"><small class="question-kicker">实验 3.2 · 虚拟地址与映射合并</small>
+    <header class="focus-intro"><small class="question-kicker">实验 3.2 · 虚拟地址与映射合并 · ${replayOriginLabel(state.report)}</small>
       <h1>连续三次 malloc，内存去了哪里？</h1>
       <p>依次申请 1 KiB、256 KiB 和 1 MiB，再全部释放。点一个指针，看它落在 maps 的哪一行，再查系统调用，找出这块内存的来历。</p>
       ${renderOriginalLabBrief('sequence')}
@@ -680,5 +760,6 @@ export function renderSequence() {
     ${step}
     </section>`;
   if (regions.length) attachRssExercise(sample, regions);
+  if (state.phase === 5 && data) bindHistory(c);
 }
 export { parseMmapCall, groupBlocksIntoRegions, sharedPointerRegion };

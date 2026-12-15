@@ -1578,6 +1578,10 @@ html:has(.seq-navigation) { scroll-padding-bottom: calc(84px + env(safe-area-ins
 .pointer-maps .located { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-hover); font-weight: 650; }
 .pointer-note { margin: 5px 0; color: var(--ink-secondary); font-size: 13px; overflow-wrap: anywhere; }
 .address-trial { margin-block: 16px; }
+.history-trial { padding: 16px; background: #f4f8ff; border: 1px solid #c7ddfb; border-radius: 12px; }
+.history-trial h3 { margin-top: 0; }
+.history-trial small { overflow-wrap: anywhere; }
+.history-trial .practice-action { display: flex; flex-wrap: wrap; gap: 10px; }
 .address-trial td { font-family: var(--font-mono); overflow-wrap: anywhere; }
 #sequence-source { display: none; }
 body:has(.sequence-tutorial, .focused-lesson) :is(.dataset-label, #metadata) { display: none; }

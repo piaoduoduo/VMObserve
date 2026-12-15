@@ -1,4 +1,4 @@
-import { $, state, esc, kib, table, runTargetLabel, evidenceButtons, stepNavigation, stepExplanation, stepControls, sampleReadings, lessonPractice, missingReading, thpPairs } from './ui.js';
+import { $, state, esc, kib, table, replayOriginLabel, runTargetLabel, evidenceButtons, stepNavigation, stepExplanation, stepControls, sampleReadings, lessonPractice, missingReading, thpPairs } from './ui.js';
 import { normalizePagemap, renderCowPagemapPanel, renderThpPagemapPanel, resolveDiagnosisGuard } from './pagemap-view.js';
 import { buildCodeTrace, renderCodeTracePanel, renderActionSyncBanner, renderStepPrompt, renderStepTakeaway, renderCowContextBadges, renderOriginalLabBrief } from './code-trace.js';
 
@@ -330,7 +330,7 @@ function renderTHP() {
           </div>
         </div>`
     : '';
-  $('#content').innerHTML = `<section class="seq-reading focused-lesson"><header class="focus-intro"><small class="question-kicker">拓展实验 · 透明大页 · ${writeName(pattern)}</small>
+  $('#content').innerHTML = `<section class="seq-reading focused-lesson"><header class="focus-intro"><small class="question-kicker">拓展实验 · 透明大页 · ${writeName(pattern)} · ${replayOriginLabel(state.report)}</small>
     <h1>${incomplete ? '这次采到了哪些大页数据？' : pattern === 'full' ? '每页都写一遍，大页会怎样影响缺页次数？' : '同样隔开写几个字节，两组各占多少物理内存？'}</h1>
     ${thpBrief}</header>
     ${selector}${stepNavigation(titles, step, 'data-course-step')}
@@ -568,7 +568,7 @@ function renderBaseline() {
     }
     return '';
   })();
-  $('#content').innerHTML = `<section class="seq-reading focused-lesson"><header class="focus-intro"><small class="question-kicker">拓展实验 · 写时复制</small>
+  $('#content').innerHTML = `<section class="seq-reading focused-lesson"><header class="focus-intro"><small class="question-kicker">拓展实验 · 写时复制 · ${replayOriginLabel(state.report)}</small>
     <h1>fork 之后，哪些物理页会“分家”复制？</h1>
     <p>父进程先写满 ${esc(c.parameters.mib)} MiB，fork 后子进程${esc(action)}。对照父子 PSS 和抽样页帧号（PFN），看看哪些页还在共享。</p>
     ${renderOriginalLabBrief('cow', { mib: c.parameters.mib, fraction })}</header>

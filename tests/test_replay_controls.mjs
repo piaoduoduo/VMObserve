@@ -3,9 +3,53 @@ import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
 import {renderGroup3} from '../work/vmobserve/web/course-views.js';
 import {renderBaseline, renderTHP} from '../work/vmobserve/web/memory-views.js';
-import {renderSequence} from '../work/vmobserve/web/sequence-view.js';
-import {state} from '../work/vmobserve/web/ui.js';
+import {renderSequence,historicalTrial} from '../work/vmobserve/web/sequence-view.js';
+import {state,replayOriginLabel,sequenceBlocker,environmentNote} from '../work/vmobserve/web/ui.js';
 import {renderHome} from '../work/vmobserve/web/curriculum.js';
+
+test('3.2 compares only independent verified runs and links to the exact sequence case', async () => {
+  const load = id => {
+    const report = JSON.parse(readFileSync(new URL('../examples/' + id + '/report.json', import.meta.url), 'utf8'));
+    report.integrity = {status:'verified'};
+    for (const c of report.cases) c.integrity = 'verified';
+    return report;
+  };
+  const a = load('20261118T013159.221864Z'), b = load('20261116T090129.522833Z');
+  const c = a.cases.find(row => row.suite === 'sequence');
+  const item = r => ({id:'example--' + r.run_id,run_id:r.run_id,group:'example',status:'completed',suites:['sequence']});
+  const run = () => historicalTrial(a,c,[item(a),item(b)],true,async id => {
+    assert.equal(id,item(b).id);
+    return b;
+  });
+  assert.match(await run(), /预测与实测一致[\s\S]*历史实测[\s\S]*case=0&step=3/);
+  const other = b.cases.filter(row => row.suite === 'sequence');
+  other[0].integrity = 'failed';
+  assert.match(await run(), /case=1&step=3/);
+  b.integrity.status = 'failed';
+  await assert.rejects(run,/没有找到/);
+  b.integrity.status = 'verified';
+  b.data_origin = 'synthetic';
+  await assert.rejects(run,/没有找到/);
+  c.data.samples[3].blocks[0].mapping.end = c.data.allocations[0];
+  await assert.rejects(run,/不足/);
+});
+
+test('collection labels distinguish a verified new record from replay and missing tools', () => {
+  const report = {run_id:'r',integrity:{status:'verified'},status:'completed',data_origin:'real_execution'};
+  state.sessionRuns.add('local--r');
+  try {
+    assert.equal(replayOriginLabel(report,'local--r'),'本页新采集');
+    assert.equal(replayOriginLabel(report,'example--r'),'内置实测回放');
+    assert.equal(replayOriginLabel(report,'local--old'),'历史实测回放');
+    report.integrity.status = 'failed';
+    assert.doesNotMatch(replayOriginLabel(report,'local--r'),/新采集/);
+    assert.match(sequenceBlocker({executor:'local',host_system:'Linux',sequence_missing:['strace']}),/strace/);
+    assert.equal(sequenceBlocker({executor:'openeuler-vm',host_system:'Windows'}),'');
+    assert.match(sequenceBlocker({executor:'local',host_system:'Windows'}),/回放模式/);
+    assert.match(environmentNote({page_bytes:4096},{page_bytes:65536}),/环境不同/);
+    assert.match(environmentNote({},{}),/信息不全/);
+  } finally { state.sessionRuns.delete('local--r'); }
+});
 
 test('home introduces the four stations in order without promising a fixed empirical result', () => {
   const originalDocument = globalThis.document;

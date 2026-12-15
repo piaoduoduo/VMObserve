@@ -45,6 +45,14 @@ class ServerTests(unittest.TestCase):
         cls.server.server_close()
         cls.thread.join()
 
+    def test_sequence_readiness_is_specific_to_linux_service(self):
+        from vmobserve.server import sequence_missing_tools
+        with patch("vmobserve.server.platform.system", return_value="Linux"), patch(
+                "vmobserve.server.shutil.which", side_effect=lambda name: None if name == "strace" else name):
+            with urlopen(self.base + "/api/config") as response:
+                self.assertEqual(json.load(response)["sequence_missing"], ["strace"])
+            self.assertEqual(sequence_missing_tools("openeuler-vm"), [])
+
     def test_student_endpoint_accepts_only_authenticated_bounded_exercise(self):
         from vmobserve.student_sandbox import validate_submission
         code = (ROOT / "work/lessons/demand/student.h").read_text(encoding="utf-8")

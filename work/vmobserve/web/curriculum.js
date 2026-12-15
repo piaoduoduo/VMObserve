@@ -360,6 +360,7 @@ export function renderHome() {
       <div class="home-primary-actions">
         <a class="btn-link primary" href="/labs/3.2?replay=sequence">从第 1 站出发：3.2 连续三次 malloc →</a>
       </div>
+      <p class="detail-copy" id="home-execution" role="status">四站均可用随附的 Linux 实测记录学习。正在检查现场采集条件…</p>
       <section class="overview-guide learning-roadmap-section" aria-label="四步递进学习路线">
         <h2>四站学习路线</h2>
         <p class="detail-copy">3.2 先认识一段虚拟地址，3.3 再观察何时用到物理页。COW 和 THP 分别改变共享方式和页大小，接着看它们如何影响内存占用。</p>

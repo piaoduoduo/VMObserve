@@ -8,6 +8,7 @@ const state = {
   phase: 0,
   trackedPage: null,
   job: null,
+  sessionRuns: new Set(),
   sequenceTrial: null,
   config: null,
   lessonTrial: null,
@@ -69,15 +70,34 @@ export function canCollect(config) {
   return config?.executor === 'openeuler-vm' || config?.host_system === 'Linux';
 }
 
+export function sequenceBlocker(config) {
+  if (!canCollect(config)) return '当前为回放模式，3.2 现场采集需要 Linux 或已配置的 openEuler。';
+  const missing = config.sequence_missing || [];
+  return missing.length ? '实验服务缺少 ' + missing.join('、') + '，暂时无法重跑 3.2。' : '';
+}
+
 export function demandCollectionMode(parameters) {
   return parameters.process_thp ? 'demand512-thp-' + parameters.process_thp : 'demand512-thp';
 }
 
-export function replayOriginLabel(report) {
-  if (report?.data_origin === 'real_execution') return '历史实测回放';
+export function replayOriginLabel(report, id = state.id) {
   if (report?.data_origin === 'synthetic') return '模拟回放';
-  return '历史记录回放';
+  if (report?.data_origin !== 'real_execution') return '历史记录回放';
+  if (report.integrity?.status !== 'verified') return '实测记录 · 完整性未确认';
+  const matching = id?.endsWith('--' + report.run_id);
+  const kind = matching && id.startsWith('example--') ? '内置实测回放'
+    : matching && state.sessionRuns.has(id) ? '本页新采集' : '历史实测回放';
+  return report.status === 'completed' ? kind : kind + ' · ' + (labels[report.status] || '请核对状态');
 }
+
+export function environmentNote(a, b) {
+  const keys = ['kernel', 'page_bytes', 'machine'];
+  if (keys.some(k => a?.[k] && b?.[k] && a[k] !== b[k]))
+    return '两次环境不同。内核、架构或页大小的差异也可能影响读数，不能把变化只归因于本次操作。';
+  if (keys.some(k => !a?.[k] || !b?.[k])) return '环境信息不全，仅对照读数，不推断原因。';
+  return '';
+}
+
 
 export function stepActions(selected, length, attr = 'data-course-step') {
   return `<div class="seq-step-actions">
@@ -155,10 +175,15 @@ export function missingReading() {
 export function lessonPractice(mode, caption, reading, settings = '', hint = '') {
   if (!canCollect(state.config)) return '';
   const trial = state.lessonTrial;
-  const before = trial?.from === state.id && trial.index === state.selected;
-  const after = trial?.to === state.id && trial.toIndex === state.selected;
+  const relevant = trial?.lesson === mode && trial.tab === state.tab;
+  const before = relevant && trial.from === state.id && trial.index === state.selected;
+  const after = relevant && trial.to === state.id && trial.toIndex === state.selected;
+  const note = after && environmentNote(trial.environment, state.report?.environment);
   const result = after && reading && trial.reading
-    ? table(['哪次运行', '观测结果'], [['之前看的实测', trial.reading], ['刚跑的一次', reading]])
+    ? state.report?.integrity?.status === 'verified' && state.report.status === 'completed'
+      ? table(['哪次运行', '观测结果'], [['之前看的实测', trial.reading], ['刚跑的一次', reading]]) +
+        (note ? '<p class="integrity-warning">' + esc(note) + '</p>' : '')
+      : '<p class="integrity-warning">新记录有偏差或未通过核验，暂不并排比较。</p>'
     : '';
   return `<div class="lesson-practice">${settings ? `<div class="practice-settings">${settings}</div>` : ''}<div class="practice-action"><button data-lesson-run="${mode}" data-reading="${esc(reading || '')}">${caption}</button>${hint ? `<span class="practice-hint">${esc(hint)}</span>` : ''}</div>
     ${result}<p class="detail-copy" role="status">${before ? esc(trial.message || '') : ''}${before && trial.failedRun ? ` <a href="/#${new URLSearchParams({run:trial.failedRun,topic:'evidence'})}">查看这次的原始证据</a>` : ''}${before && trial.to ? `<a href="/#${new URLSearchParams({run:trial.to,topic:trial.tab,case:trial.toIndex,step:trial.phase})}">查看刚跑的对照 →</a>` : ''}</p></div>`;

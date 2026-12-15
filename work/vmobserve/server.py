@@ -7,6 +7,7 @@ import os
 import platform
 from pathlib import Path
 import secrets
+import shutil
 import signal
 import subprocess
 import sys
@@ -41,6 +42,13 @@ WEB_PAGES = {
         "lesson.js", "student-design.js", "worksheet-archive.js", "practice-data.js", "practice-review.js", "style.css",
     )},
 }
+
+
+def sequence_missing_tools(executor):
+    # Local checks cannot establish what is installed in a remote guest.
+    if executor != 'local' or platform.system() != 'Linux':
+        return []
+    return [tool for tool in ('gcc', 'strace') if not shutil.which(tool)]
 
 
 def default_executor():
@@ -418,7 +426,8 @@ def handler_for(app):
                                       "reference": (WORK / "proj5-course/access_pattern.h").read_text(encoding="utf-8"),
                                       "worksheet": (WORK / "lessons/demand/WORKSHEET.md").read_text(encoding="utf-8")})
                 if path == "/api/config":
-                    return self.send({"token": app.token, "executor": app.executor, "host_system": platform.system(), "student_runner": "isolated-v1"})
+                    return self.send({"token": app.token, "executor": app.executor, "host_system": platform.system(), "student_runner": "isolated-v1",
+                                      "sequence_missing": sequence_missing_tools(app.executor)})
                 if path == "/api/runs":
                     return self.send(app.catalog())
                 if path == "/api/job":

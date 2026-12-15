@@ -1,4 +1,4 @@
-import { $, state, labels, url, esc, api, kib, friendlyDistro, friendlyTime, highlightSyscallLine, canCollect, demandCollectionMode } from './ui.js';
+import { $, state, labels, url, esc, api, kib, friendlyDistro, friendlyTime, highlightSyscallLine, canCollect, sequenceBlocker, replayOriginLabel, demandCollectionMode } from './ui.js';
 import { renderEvidence } from './evidence-view.js';
 import { attachReplayFlow } from './experiment-flow.js';
 import { renderReplayNotes } from './replay-notes.js';
@@ -289,6 +289,9 @@ function ensureReplayChrome() {
         if (activeJobId && state.job?.id === activeJobId && !busyJob(state.job) && handledJobId !== activeJobId) {
           handledJobId = activeJobId;
           const finished = state.job;
+          if (['completed', 'completed_with_deviations'].includes(finished.status)) {
+            for (const id of finished.new_run_ids || []) state.sessionRuns.add(id);
+          }
           if (finished.mode === 'sequence' && state.sequenceTrial?.jobId === finished.id) {
             await finishAddressTrial(state.sequenceTrial, finished);
             return;
@@ -368,10 +371,7 @@ function render() {
   const env = r.environment || {};
   const distro = friendlyDistro(env.distribution?.PRETTY_NAME || env.system);
   const kernel = (env.kernel || '未知').split('-')[0];
-  const currentRun = state.runs.find(item => item.id === state.id);
-  const prefix = r.data_origin === 'real_execution'
-    ? (currentRun?.group === 'example' ? '内置实测回放 · ' : '实测回放 · ')
-    : r.data_origin === 'synthetic' ? '模拟记录 · ' : '保存的记录 · ';
+  const prefix = replayOriginLabel(r) + ' · ';
   $('#mode').textContent = `${prefix}${distro}`;
   $('#sequence-source').textContent = $('#mode').textContent;
   $('#metadata').textContent = `内核 ${kernel} · ${friendlyTime(r.run_id)} · ${labels[r.status] || r.status}`;
@@ -719,7 +719,9 @@ let activeJobId = null, handledJobId = null;
 async function runLessonTrial(button) {
   if (!canCollect(state.config)) return;
   const lesson = button.dataset.lessonRun;
-  const trial = {from: state.id, index: state.selected, phase: state.phase, tab: state.tab, lesson, reading: state.report.data_origin === 'real_execution' ? button.dataset.reading : '', message: '正在运行…'};
+  const trial = {from: state.id, index: state.selected, phase: state.phase, tab: state.tab, lesson, environment: state.report.environment,
+    reading: state.report.data_origin === 'real_execution' && state.report.integrity?.status === 'verified'
+      && state.report.status === 'completed' ? button.dataset.reading : '', message: '正在运行…'};
   if (lesson === 'stack') trial.limit = viewCases(state.report.cases, 'group3', c => c.suite)[state.selected].parameters.limit_kib;
   let mode = lesson, pattern = 'sparse';
   if (lesson === 'thp') {
@@ -771,9 +773,12 @@ async function finishAddressTrial(trial, job) {
     const newId = job.new_run_ids?.[0];
     if (!newId) throw new Error('没有取回新记录。请确认实验环境已启动，再试一次。');
     trial.newId = newId;
-    if (job.status !== 'completed') throw new Error('这次运行未完成。');
     const report = await api(url('/api/report', { id: newId }));
     const sample = report.cases.find(c => c.suite === 'sequence');
+    if (sample?.error?.code === 'trace_tool_unavailable')
+      throw new Error('当前环境的 strace 无法使用，未取得系统调用记录。可改用下方的历史实测对比。');
+    if (job.status !== 'completed' || sample?.validation?.status !== 'passed' || report.integrity?.status !== 'verified')
+      throw new Error('本次记录未通过完整核验，不用于地址比较。');
     if (report.data_origin !== 'real_execution' || sample?.integrity !== 'verified' || !sample.data?.allocations?.length)
       throw new Error('这次采集缺少可核对的指针地址。');
     trial.addresses = sample.data.allocations;
@@ -818,7 +823,9 @@ function jobUI() {
   const running = busyJob(job) || serviceDisconnected;
   if ($('[data-lesson-run]')) $('[data-lesson-run]').disabled = !available || running;
   $('#run').hidden = !available;
-  $('#run').disabled = !available || running;
+  const blocked = $('#run').dataset.mode === 'sequence' && sequenceBlocker(state.config);
+  $('#run').disabled = !available || running || Boolean(blocked);
+  $('#run').title = blocked || '';
   if ($('#collection-mode')) $('#collection-mode').hidden = available;
   for (const id of Object.keys(runModes)) {
     const button = $('#' + id);
@@ -886,6 +893,13 @@ try {
     if (lab) renderTaskDirectory(lab);
     else renderHome();
     state.config = await api('/api/config');
+    const note = $('#home-execution');
+    if (note) {
+      const reason = sequenceBlocker(state.config);
+      note.textContent = '四站默认回放已有实测。' + (reason
+        ? reason + '在 3.2 最后一步也能用两次历史记录比较地址。'
+        : '在 3.2 最后一步可请求' + (state.config.executor === 'openeuler-vm' ? ' openEuler 虚拟机' : ' Linux 服务') + '重新采集，比较两次地址。');
+    }
     jobUI();
     if (lab === null && location.hash && !state.id) await startReplay();
   } else if (lab === null) {
