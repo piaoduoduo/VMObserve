@@ -232,7 +232,7 @@ class Workbench:
     def _worker(self, folder, options, parent=None):
         prepared = False
         try:
-            student = self.job["target"] == "student-isolated"
+            student = self.job.get("target", self.executor) == "student-isolated"
             command = (student_command(folder, self.job["rounds"], self.roots["local"]) if student
                        else self.command(options, parent, job_id=folder.name))
             prepared = True
