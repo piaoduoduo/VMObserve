@@ -343,6 +343,27 @@ try {
 showDraft(notes.drafts.unbound);
 renderWorksheetLibrary();
 
+function studentHint(row, status) {
+  if (status === 'compile_failed') return '展开下方诊断，从第一条编译错误的文件名和行号开始，核对 course_touch 的参数与返回类型。';
+  if (status === 'timeout') return '检查循环变量是否每次都向 limit 前进，尤其是 written 与 limit 相等时能否直接返回。';
+  if (!row) return '';
+  const hints = [];
+  if (!row.memory_ok) {
+    if (row.previous === row.limit && Number.isInteger(row.limit)) hints.push('本阶段没有新增位置，所有字节都应保持原样。');
+    else if (row.offset === -1) hints.push('首个不符字节在块首之前，检查首次访问的下标。');
+    else if (row.expected_byte === 54) hints.push('检查循环起点，已经写过的前缀需要保留。');
+    else if (row.expected_byte === 7) hints.push('检查是否漏写了新位置，目标字节值应为 7。');
+    else hints.push('检查循环上界和步长，只能修改本阶段新增位置的首字节。');
+    if (Number.isSafeInteger(row.stride) && row.stride > 0 && Number.isSafeInteger(row.offset) && row.offset >= 0) {
+      const index = Math.floor(row.offset / row.stride), rest = row.offset % row.stride;
+      hints.push(`本次 page_bytes 为 ${row.stride}，偏移 ${row.offset} = ${index} × ${row.stride} + ${rest}。` +
+        (rest ? '这个偏移不在步长边界上，检查是否写死了步长。' : '对照 written 和 limit 检查这个位置。'));
+    }
+  }
+  if (row.returned !== row.limit) hints.push(`返回值应为累计位置数 ${row.limit}，实际返回 ${row.returned}。检查是否只计算了新增量。`);
+  return hints.join('');
+}
+
 function studentResult(report, identifier) {
   const grade = report.student_contract;
   if (!grade || report.integrity?.status !== 'verified') return '<p>判题证据不完整，无法核对。</p>';
@@ -350,15 +371,16 @@ function studentResult(report, identifier) {
     different_stride: '适配不同步长'};
   const headers = ['检查', '结果', '返回值 / 目标', '写入检查'];
   const firstFailure = grade.checks.find(row => row.status === 'failed');
+  const hint = studentHint(firstFailure, grade.status);
   const mismatchNote = row => {
     if (row.actual_byte === 165 && row.expected_byte === 7) {
-      return '。这里还保留着判题缓冲区的初始值（165 / 0xA5），说明该位置尚未写入 7。';
+      return '。这里还保留着判题缓冲区的初始值（165 / 0xA5），该位置的最终值与要求的 7 不符。';
     }
     if (row.expected_byte === 54) {
       return '。54（0x36）是判题器为前阶段已写前缀留下的保护标记，说明循环重写了已有前缀（应从 written 开始，不要从 0 开始）。';
     }
     if (row.expected_byte === 165 && row.actual_byte !== 165) {
-      return '。165（0xA5）是未写入区域的保护填充值，说明发生了越界写入或步长错误。';
+      return '。165（0xA5）是未写入区域的保护填充值，请核对写入范围、步长和循环上界。';
     }
     return '';
   };
@@ -387,6 +409,7 @@ function studentResult(report, identifier) {
     }).join('')}</tbody></table></div>` : '';
   return `<p><strong>写入契约 · ${status[grade.status] || '待核对'}</strong> · ${esc(report.run_id)}</p>
     ${firstFailure ? `<p>先核对未通过的第一项：${esc(checks[firstFailure.check] || firstFailure.check)}。修改 <code>student.c</code> 后重新判题。</p>` : ''}
+    ${hint ? `<p class="tracker-feedback">${esc(hint)}</p>` : ''}
     ${rows.length ? table(headers, rows) : ''}
     ${grade.diagnostics ? `<details><summary>查看编译或执行诊断</summary><pre>${esc(grade.diagnostics)}</pre></details>` : ''}
     ${measurements}`;

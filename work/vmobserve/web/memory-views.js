@@ -2,6 +2,58 @@ import { $, state, esc, kib, table, runTargetLabel, evidenceButtons, stepNavigat
 import { normalizePagemap, renderCowPagemapPanel, renderThpPagemapPanel, resolveDiagnosisGuard } from './pagemap-view.js';
 import { buildCodeTrace, renderCodeTracePanel, renderActionSyncBanner, renderStepPrompt, renderStepTakeaway, renderCowContextBadges, renderOriginalLabBrief } from './code-trace.js';
 
+// One practice answer per report and condition, independent of saved notes.
+const predictions = new WeakMap();
+const directions = {less: '更小', same: '相同', more: '更大'};
+
+function predictChange(key, ask, question, metric, before, after, unit, eligible) {
+  const answers = predictions.get(state.report);
+  const answer = answers?.get(key);
+  if (ask) {
+    return `<label class="tracker-predict">${esc(question)}
+      <select id="memory-prediction" data-key="${esc(key)}">
+        <option value="">先猜一猜（可跳过）</option>
+        ${Object.entries(directions).map(([value, label]) =>
+          `<option value="${value}"${value === answer ? ' selected' : ''}>${label}</option>`).join('')}
+      </select></label>`;
+  }
+  if (!answer) return '';
+  const valid = eligible && state.report.integrity?.status === 'verified'
+    && [before, after].every(n => Number.isSafeInteger(n) && n >= 0);
+  if (!valid) return '<p class="tracker-feedback" role="status">缺少通过核验的配对读数，本次预测暂不判定。</p>';
+  const actual = after === before ? 'same' : after > before ? 'more' : 'less';
+  const result = actual === answer ? '与本轮记录一致。' : '再核对两边的读数。';
+  return `<p class="tracker-feedback" role="status">你预测${esc(metric)}${directions[answer]}。${result}
+    ${esc(metric)}实测为 ${before.toLocaleString('zh-CN')} ${unit} → ${after.toLocaleString('zh-CN')} ${unit}（${directions[actual]}）。</p>`;
+}
+
+function bindPrediction() {
+  const picker = $('#memory-prediction');
+  const report = state.report;
+  picker?.addEventListener('change', () => {
+    if (!predictions.has(report)) predictions.set(report, new Map());
+    const answers = predictions.get(report);
+    if (Object.hasOwn(directions, picker.value)) answers.set(picker.dataset.key, picker.value);
+    else answers.delete(picker.dataset.key);
+  });
+}
+
+function cowTotal(rows, metric = 'pss_kib') {
+  if (rows.length !== 2 || !['parent','child'].every(role => rows.some(s => s?.role === role))
+      || !rows.every(s => Number.isSafeInteger(s[metric]) && s[metric] >= 0)) return null;
+  return rows[0][metric] + rows[1][metric];
+}
+
+function cowPrediction(c, sample, next) {
+  const isWrite = phase => ['child_write', 'child_write_quarter'].includes(phase);
+  const ask = sample?.phase === 'fork_shared' && isWrite(next?.phase);
+  if (!ask && !isWrite(sample?.phase)) return '';
+  const total = phase => cowTotal(c.data.samples.filter(s => s.phase === phase));
+  return predictChange('cow:' + c.id, ask, '下一步，父子 PSS 合计与刚 fork 时相比会怎样？',
+    '父子 PSS 合计', total('fork_shared'), ask ? null : total(sample.phase), 'KiB',
+    c.validation?.status === 'passed' && c.status === 'completed');
+}
+
 function renderTHP() {
   const groups = thpPairs(state.report.cases);
   if (!groups.length) { $('#content').innerHTML = missingReading(); return; }
@@ -17,6 +69,18 @@ function renderTHP() {
   const conditions = sides.map(c => c?.data?.condition);
   const samples = sides.map(c => c?.data?.samples?.find(s => s.phase === phase));
   const values = sides.map(c => c?.data?.value_check);
+  const full = pattern === 'full';
+  const metric = full ? '本步次缺页次数' : '目标映射 RSS';
+  const field = full ? 'action_minor' : 'rss_kib';
+  const eligible = pair.length === 2 && sides.every(c => c?.status === 'completed' && c.validation?.status === 'passed'
+    && c.data?.samples?.filter(s => s.phase === phase).length === 1)
+    && ['region_bytes','stride_bytes','writes','page_bytes'].every(k =>
+      Number.isSafeInteger(conditions[0]?.[k]) && conditions[0][k] > 0 && conditions[0][k] === conditions[1]?.[k]);
+  const prediction = (step === 1 || step === 2) && sides.every(Boolean)
+    ? predictChange('thp:' + JSON.stringify(sides.map(c => c.id)), step === 1,
+      `写入后，${labels[1]}组的${metric}比${labels[0]}组怎样？`,
+      `${metric}（${labels[0]} → ${labels[1]}）`, samples[0]?.[field], samples[1]?.[field],
+      full ? '次' : 'KiB', eligible) : '';
   const context = { caseRecord: sides[0], peerCaseRecord: sides[1], findings: state.report.diagnosis?.findings };
   const readings = step === 0 ? conditions : step === 3 ? values : samples;
   const condition = conditions.find(Boolean);
@@ -286,10 +350,12 @@ function renderTHP() {
       ${evidence}</details>
     ${step === titles.length - 1 ? lessonPractice('thp', '再跑一组，比较大页占用', observation, settings, `选好开关与写入方式后点按钮，将在${runTargetLabel()}实跑 1 对大页对照进程（约数秒）；如果一直停在这一步，跑完会自动切到新记录并与本次对照`) : ''}
     ${incomplete ? renderStepTakeaway('缺少完整对比采样，先记下这组的实测值。', '在最后一步可以重新采集一对完整记录。')
-      : renderStepTakeaway(thpTakeaways[step][0], thpPrompts[step + 1]
+      : renderStepTakeaway(thpTakeaways[step][0], step === 1 && prediction ? '选好预测后进入写入阶段，核对两组读数。' : thpPrompts[step + 1]
         ? '下一步先猜：' + thpPrompts[step + 1][0] : thpTakeaways[step][1])}
+    ${prediction}
     ${step === titles.length - 1 ? '<div class="raw-links"><a class="btn-link" href="/labs/extensions">返回拓展实验目录</a></div>' : ''}
     ${stepControls(step, titles.length, '<a class="btn-link primary" href="/labs/4.1">继续 4.1 · 进程实验 →</a>')}</section></section>`;
+  if (prediction && step === 1) bindPrediction();
 }
 function cowStep(s, c, zero, all) {
   const child = s.role === 'child', who = child ? '子' : '父';
@@ -320,14 +386,16 @@ function cowStep(s, c, zero, all) {
 
 function cowFormulaCallout(sample, peer, cow) {
   if (!sample || !peer) return '';
-  const totalPss = sample.pss_kib + peer.pss_kib;
+  const totalPss = cowTotal([sample, peer]);
+  if (totalPss === null || !Number.isFinite(sample.size_kib)) return '';
   if (sample.phase === 'fork_shared') {
+    if (sample.pss_kib !== peer.pss_kib || totalPss !== sample.size_kib) return '';
     return `<div class="formula-callout"><span class="formula-tag">PSS 分摊算式</span><p>全部共享：单进程 <strong>${kib(sample.size_kib)} ÷ 2 = ${kib(sample.pss_kib)}</strong> → 父子合计 <strong>${kib(sample.pss_kib)} + ${kib(peer.pss_kib)} = ${kib(totalPss)}</strong></p></div>`;
   }
   if (!sample.phase.startsWith('child_write')) return '';
   const priv = cow?.written_kib ?? sample.private_dirty_kib;
   const shared = Math.max(0, sample.size_kib - priv);
-  if (Math.abs(priv + shared / 2 - sample.pss_kib) > 4) {
+  if (!Number.isFinite(priv) || priv < 0 || priv > sample.size_kib || priv + shared / 2 !== sample.pss_kib) {
     return `<div class="formula-callout"><span class="formula-tag">PSS 分摊观测</span><p>单进程实测 PSS <strong>${kib(sample.pss_kib)}</strong> → 父子合计 <strong>${kib(sample.pss_kib)} + ${kib(peer.pss_kib)} = ${kib(totalPss)}</strong></p></div>`;
   }
   let single = '';
@@ -359,19 +427,23 @@ function renderBaseline() {
   const steps = samples.map(s => cowStep(s, c, zeroWrite, allWrite));
   const selected = steps[state.phase];
   const peer = sample && samples.find(s => s.phase === sample.phase && s.role !== sample.role);
-  const prevSample = state.phase > 0 ? samples[state.phase - 1] : null;
+  const prevSample = sample && samples.slice(0, state.phase).reverse().find(s => s.role === sample.role);
   const prevPeer = prevSample && samples.find(s => s.phase === prevSample.phase && s.role !== prevSample.role);
   const rssDiff = sample && prevSample && sample.rss_kib != null && prevSample.rss_kib != null ? sample.rss_kib - prevSample.rss_kib : 0;
   const pssDiff = sample && prevSample && sample.pss_kib != null && prevSample.pss_kib != null ? sample.pss_kib - prevSample.pss_kib : 0;
   const readings = sample ? [
-    ['驻留 RSS', kib(sample.rss_kib), rssDiff ? { primary: true, explain: '页表指着多少算多少', delta: `较上步 ${rssDiff > 0 ? '+' : '−'}${kib(Math.abs(rssDiff))} ${rssDiff > 0 ? '↑' : '↓'}`, tone: rssDiff > 0 ? 'up' : 'down', changed: true } : { primary: true, explain: '页表指着多少算多少' }],
-    ['分摊 PSS', kib(sample.pss_kib), pssDiff ? { primary: true, explain: '按共享进程数折半分摊', delta: `较上步 ${pssDiff > 0 ? '+' : '−'}${kib(Math.abs(pssDiff))} ${pssDiff > 0 ? '↑' : '↓'}`, tone: pssDiff > 0 ? 'up' : 'down', changed: true } : { primary: true, explain: '按共享进程数折半分摊' }]
+    ['驻留 RSS', kib(sample.rss_kib), rssDiff ? { primary: true, explain: '页表指着多少算多少', delta: `较本进程上次 ${rssDiff > 0 ? '+' : '−'}${kib(Math.abs(rssDiff))} ${rssDiff > 0 ? '↑' : '↓'}`, tone: rssDiff > 0 ? 'up' : 'down', changed: true } : { primary: true, explain: '页表指着多少算多少' }],
+    ['分摊 PSS', kib(sample.pss_kib), pssDiff ? { primary: true, explain: '按共享进程数折半分摊', delta: `较本进程上次 ${pssDiff > 0 ? '+' : '−'}${kib(Math.abs(pssDiff))} ${pssDiff > 0 ? '↑' : '↓'}`, tone: pssDiff > 0 ? 'up' : 'down', changed: true } : { primary: true, explain: '按共享进程数折半分摊' }]
   ] : [];
   if (peer) {
-    const totalNow = sample.pss_kib + peer.pss_kib;
-    const totalPrev = prevSample && prevPeer ? prevSample.pss_kib + prevPeer.pss_kib : null;
-    const totalDiff = totalPrev !== null ? totalNow - totalPrev : 0;
-    readings.push(['父子 PSS 合计', kib(totalNow), totalDiff ? { delta: `较上步 +${kib(totalDiff)} ↑（分裂新副本）`, tone: 'up', changed: true } : undefined]);
+    const totalNow = cowTotal([sample, peer]);
+    readings.push(['父子 RSS 相加', kib(cowTotal([sample, peer], 'rss_kib')), {explain: '共享页会重复计入'}]);
+    const totalPrev = cowTotal([prevSample, prevPeer]);
+    const delta = totalNow !== null && totalPrev !== null ? totalNow - totalPrev : 0;
+    readings.push(['父子 PSS 合计', kib(totalNow), delta ? {
+      delta: `较上一阶段 ${delta > 0 ? '+' : '−'}${kib(Math.abs(delta))}`,
+      tone: delta > 0 ? 'up' : 'down', changed: true
+    } : undefined]);
   }
   if (sample && (['read_all','write_quarter','write_all'].includes(sample.phase) || (sample.role === 'child' && sample.phase.startsWith('child_write')))) {
     readings.push(['本步次缺页', sample.action_minor + ' 次', sample.action_minor > 0 ? { delta: '触发内核缺页处理', tone: 'up', changed: true } : undefined]);
@@ -379,7 +451,7 @@ function renderBaseline() {
   const pssFormula = cowFormulaCallout(sample, peer, c.data?.cow);
   const settings = `<label>下次复做的改写比例 <select id="trial-fraction" data-mib="${esc(c.parameters.mib)}">${['0','1/8','1/4','1/2','1'].map(f => `<option value="${f}" ${f === (fraction === '0' ? '1/4' : '0') ? 'selected' : ''}>${f === '0' ? '不改写' : f === '1' ? '全部改写' : f}</option>`).join('')}</select></label>`;
   const final = samples.filter(s => s.phase.startsWith('child_write'));
-  const observation = final.length === 2 ? `${c.parameters.mib} MiB，子进程${action}，父子 PSS 合计 ${kib(final[0].pss_kib + final[1].pss_kib)}` : '';
+  const observation = final.length === 2 ? `${c.parameters.mib} MiB，子进程${action}，父子 PSS 合计 ${kib(cowTotal(final))}` : '';
   const mib = c.parameters.mib;
   const cowContext = { caseRecord: c, findings: state.report?.diagnosis?.findings };
   const readGuard = resolveDiagnosisGuard(cowContext, ['anonymous_zero_page']);
@@ -388,8 +460,7 @@ function renderBaseline() {
   const peerPm = normalizePagemap(peer);
   const hasSinglePfn = currentPm?.status === 'available' && currentPm.pfn_access === 'visible';
   const hasPairPfn = hasSinglePfn && peerPm?.status === 'available' && peerPm.pfn_access === 'visible';
-  const totalPssText = sample ? kib(peer ? sample.pss_kib + peer.pss_kib : sample.pss_kib) : '—';
-  const rssDoubled = kib((sample?.rss_kib || mib * 1024) * 2);
+  const totalPssText = kib(cowTotal([sample, peer]));
 
   const cowPrompts = {
     untouched: ['刚用 mmap 划出私有匿名映射且未读写时，物理驻留（RSS）是多少？', '点开下方 C 源码条确认起点，核对映射 Size 与 RSS。'],
@@ -397,7 +468,7 @@ function renderBaseline() {
       hasSinglePfn ? '结合下方 RSS、次缺页、只读校验与页表 PFN 核对是否共享同一零页。' : '结合下方 RSS、次缺页与诊断结论核对（当前记录无可见 PFN）。'],
     write_quarter: ['父进程每隔 4 页写入 1 后，目标映射 RSS 和次缺页怎样变化？', '对比上一步与本步的 RSS 及次缺页读数。'],
     write_all: ['把全部页写满 1 以后，父进程的 RSS 和 PSS 是否相等？', '此时尚未 fork，核对独占映射下的 RSS 与 PSS。'],
-    fork_shared: [`刚 fork 完，父子各看到 ${kib(sample?.rss_kib ?? mib * 1024)} 的 RSS，为什么父子 PSS 合计不是 ${rssDoubled}？`,
+    fork_shared: ['刚 fork 完，父子 RSS 相加与父子 PSS 合计有什么区别？共享页分别算了几次？',
       hasPairPfn ? '对照下方 PSS 分摊算式与父子同址 PFN 矩阵。' : '对照下方 RSS、PSS 分摊算式与 smaps 原文（当前记录无可见 PFN）。'],
     child_write: zeroWrite
       ? ['这一组子进程未改写任何页，父子 PSS 合计与共享状态有没有变化？',
@@ -450,6 +521,9 @@ function renderBaseline() {
         '可以切换下方改写比例复做对照，或进入透明大页 THP 实验。']
     };
     const nextPhase = samples[state.phase + 1]?.phase;
+    if (sample.phase === 'fork_shared' && nextPhase?.startsWith('child_write')) {
+      return renderStepTakeaway(map.fork_shared[0], '先记下父子 PSS 合计，再预测下一阶段的变化。');
+    }
     const question = nextPhase !== sample.phase ? cowPrompts[nextPhase]?.[0] : null;
     return renderStepTakeaway(map[sample.phase]?.[0], question ? '下一步先猜：' + question : map[sample.phase]?.[1]);
   }
@@ -510,7 +584,9 @@ function renderBaseline() {
       <div class="raw-links">${evidenceButtons(c, {phase: sample.phase, role: sample.role, stepLabel: selected[0], labels: {smaps: '找 RSS、PSS 和私有脏页（smaps）', pagemap: '找当前进程的页帧号（pagemap）', jsonl: '核对当前进程读数（JSONL）'}}, ['jsonl','smaps','pagemap','stderr'])}</div></details>` : ''}
     ${state.phase === steps.length - 1 || !sample ? lessonPractice('lesson-cow', '再跑一次，比较父子 PSS', observation, settings, `选好比例后点按钮，将在${runTargetLabel()}实跑 1 组新的 COW 父子进程（约数秒）；如果一直停在这一步，跑完会自动切到新记录并与本次父子 PSS 对照`) : ''}
     ${cowTakeaway}
+    ${cowPrediction(c, sample, samples[state.phase + 1])}
     ${sample ? stepControls(state.phase, steps.length, '<a class="btn-link primary" href="/#topic=thp">继续 THP · 比较大页占用 →</a>') : ''}</section></section>`;
+  bindPrediction();
 }
 
 export { renderTHP, renderBaseline };

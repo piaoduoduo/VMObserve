@@ -407,6 +407,64 @@ test('3.2 does not ask for conclusions if the recorded smaps failed verification
   }, '20261118T013159.221864Z');
 });
 
+function predictionReplay(id, render, check) {
+  withReplay((content, report) => {
+    report.integrity = {status:'verified'};
+    let change;
+    const picker = {dataset:{}, addEventListener(event, handler) { if (event === 'change') change = handler; }};
+    document.querySelector = selector => selector === '#content' ? content :
+      selector === '#memory-prediction' && content.innerHTML.includes('id="memory-prediction"') ? picker : null;
+    const show = phase => {
+      state.phase = phase;
+      render();
+      return content.innerHTML;
+    };
+    const answer = value => {
+      picker.dataset.key = content.innerHTML.match(/id="memory-prediction" data-key="([^"]+)"/)[1].replaceAll('&quot;', '"');
+      picker.value = value;
+      change();
+    };
+    check(show, answer, report);
+  }, id);
+}
+
+test('COW compares the same role across phases and checks a prediction against both measured PSS values', () => {
+  predictionReplay('20261126T123621.058829Z', renderBaseline, (show, answer, report) => {
+    assert.match(show(5), /父子 PSS 合计与刚 fork/);
+    answer('more');
+    assert.doesNotMatch(show(5), /与本轮记录一致/);
+    assert.match(show(6), /与本轮记录一致。[\s\S]*16,384 KiB → 20,480 KiB/);
+    const samples = report.cases[0].data.samples;
+    samples[6].pss_kib = 9000;
+    assert.match(show(7), /较本进程上次 \+2 MiB/);
+    assert.match(show(7), /19,240 KiB/);
+    samples[6].pss_kib = null;
+    assert.match(show(7), /暂不判定/);
+    assert.doesNotMatch(show(7), /与本轮记录一致|class="formula-callout"/);
+  });
+});
+
+test('THP checks sparse RSS and full-write faults independently, withholding unverified feedback', () => {
+  predictionReplay('20261203T120213.644315Z', renderTHP, (show, answer, report) => {
+    assert.match(show(1), /请求大页组的目标映射 RSS/);
+    answer('same');
+    assert.match(show(2), /再核对两边的读数[\s\S]*64 KiB → 32,768 KiB/);
+    state.selected = 1;
+    assert.doesNotMatch(show(2), /你预测/);
+    assert.match(show(1), /请求大页组的本步次缺页次数/);
+    answer('less');
+    assert.match(show(2), /与本轮记录一致[\s\S]*8,192 次 → 16 次/);
+    report.integrity.status = 'failed';
+    assert.match(show(2), /暂不判定/);
+    report.integrity.status = 'verified';
+    report.cases[3].data.condition.writes++;
+    assert.match(show(2), /暂不判定/);
+    show(1);
+    answer('');
+    assert.doesNotMatch(show(2), /你预测|暂不判定/);
+  });
+});
+
 test('COW both roles distinguish no writes, partial writes and all pages written', () => {
   withReplay((content, report) => {
     const {data} = report.cases[0];
@@ -506,7 +564,8 @@ test('COW, THP and 3.2 prompts and takeaways stay grounded in measured evidence 
     failedCow.cases[0].data.samples[4].rss_kib = 65536;
     renderBaseline();
     assert.match(content.innerHTML, /64 MiB/);
-    assert.match(content.innerHTML, /128 MiB/);
+    assert.match(content.innerHTML, /父子 RSS 相加[\s\S]*80 MiB/);
+    assert.doesNotMatch(content.innerHTML, /128 MiB/);
     assert.doesNotMatch(content.innerHTML, /16 MiB（RSS）/);
 
     const thp = JSON.parse(readFileSync(new URL('../examples/20261119T162831.720565Z/report.json', import.meta.url), 'utf8'));

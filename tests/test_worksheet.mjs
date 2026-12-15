@@ -126,6 +126,22 @@ test('worksheet preserves phase, isolates attempts and offers explicit legacy re
     assert.match(element('#student-result').innerHTML, /165（0xA5）是未写入区域的保护填充值/);
     assert.doesNotMatch(element('#student-result').innerHTML, /引用该组/);
 
+    const grade = failedReport.student_contract;
+    grade.checks = [{check: 'extend_prefix', status: 'failed', memory_ok: true, returned: 2, limit: 3}];
+    await element('#student-run').listeners.change();
+    assert.match(element('#student-result').innerHTML, /累计位置数 3，实际返回 2/);
+    grade.checks = [{check: 'different_stride', status: 'failed', memory_ok: false, stride: 65536,
+      previous: 2, limit: 5, returned: 5, offset: 4096, actual_byte: 7, expected_byte: 165}];
+    await element('#student-run').listeners.change();
+    assert.match(element('#student-result').innerHTML, /4096 = 0 × 65536 \+ 4096.*写死了步长/);
+    grade.checks = [];
+    grade.status = 'compile_failed';
+    await element('#student-run').listeners.change();
+    assert.match(element('#student-result').innerHTML, /第一条编译错误/);
+    grade.status = 'timeout';
+    await element('#student-run').listeners.change();
+    assert.match(element('#student-result').innerHTML, /循环变量是否每次都向 limit 前进/);
+
     cases[1].parameters.course_code = 'student';
     const repeat = {...cases[1], id: 'course-1-repeat-2', parameters: {...cases[1].parameters, repeat: 2}};
     cases.push(repeat);
