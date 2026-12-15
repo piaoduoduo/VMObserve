@@ -37,7 +37,7 @@ WEB_PAGES = {
         "sequence-view.js", "evidence-view.js", "curriculum.js",
         "experiment-flow.js", "replay-notes.js", "notes-store.js",
         "notes-library.js", "learning-report.js", "comparison-data.js", "replay-comparison.js",
-        "lesson.js", "worksheet-archive.js", "practice-data.js", "practice-review.js", "style.css",
+        "lesson.js", "student-design.js", "worksheet-archive.js", "practice-data.js", "practice-review.js", "style.css",
     )},
 }
 

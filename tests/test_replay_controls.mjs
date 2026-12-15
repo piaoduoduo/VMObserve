@@ -81,6 +81,7 @@ test('3.3 renders one persistent step bar at the first, middle and last phases',
     assert.match(last, /data-replay-direction="previous" data-course-step="4"\s*>/);
     assert.match(last, /href="\/#topic=baseline"/);
     assert.match(content.innerHTML, /href="\/labs\/3\.3\?replay=stack"/);
+    assert.match(content.innerHTML, /href="\/lesson#student-design"/);
     assert.doesNotMatch(content.innerHTML, /demand-visual-bar is-freed/);
     assert.equal((content.innerHTML.match(/id="original-demand"/g) || []).length, 1);
     assert.doesNotMatch(last, /data-course-step="6"/);

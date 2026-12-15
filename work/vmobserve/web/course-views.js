@@ -927,6 +927,7 @@ function renderMemorySteps(c, cases) {
       ${showTracker ? pageTrackerHtml : ''}
       ${step ? codePanel : ''}${raw}
       ${demand && sample ? `<div class="lesson-note-action"><a class="note-inline-link" href="${esc(worksheetHref(c, sample, pageTrackerHtml ? state.trackedPage : null))}">去做课内练习 →</a>
+        ${last && !controlled ? `<a class="note-inline-link" href="/lesson${new URLSearchParams(globalThis.location?.search || '').get('verification') === '1' ? '?verification=1' : ''}#student-design">用自己的 C 代码做对比 →</a>` : ''}
         ${last ? '<a class="note-inline-link" href="/labs/3.3?replay=stack">看栈增长 →</a>' : ''}</div>` : ''}
       ${practiceHtml || retry ? `<details class="secondary-fold memory-retry"${showTrial ? ' open' : ''}><summary>重新采集</summary>${practiceHtml}${retry}</details>` : ''}
       ${step ? stepControls(state.phase, steps.length, next) : ''}

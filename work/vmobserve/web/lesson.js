@@ -1,3 +1,4 @@
+import { mountDesign } from './student-design.js';
 import { directory, viewCases } from './curriculum.js';
 import { labels, loadOriginalPs, kib, table } from './ui.js';
 import { worksheetPage, mergeWorksheetArchive, matchWorksheetEvidence, worksheetBackupDrafts, worksheetBackupSchema, worksheetDraftId, worksheetHasDraft, worksheetHasText } from './worksheet-archive.js';
@@ -416,6 +417,7 @@ function studentResult(report, identifier) {
 }
 
 async function loadStudentLab() {
+  const setDesignReport = mountDesign($('#student-design'), verification);
   const picker = $('#student-run');
   const status = $('#student-status');
   const result = $('#student-result');
@@ -436,10 +438,12 @@ async function loadStudentLab() {
       const id = picker.value, request = ++revision;
       status.textContent = '正在核对判题记录…';
       result.replaceChildren();
+      setDesignReport(null);
       try {
         const report = await api('/api/report?id=' + encodeURIComponent(id));
         if (request !== revision) return;
         result.innerHTML = studentResult(report, id);
+        setDesignReport(report);
         status.textContent = '';
       } catch (error) {
         if (request === revision) status.textContent = error.message;

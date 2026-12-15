@@ -1,0 +1,226 @@
+import {api, download, esc, kib, table} from './ui.js';
+
+const sizes = [1, 256, 1024, 16384];
+const phases = {allocated: '申请后', write_quarter: '写到 ¼', write_half: '写到 ½', write_all: '写完'};
+const metrics = {rss_kib: '目标映射 RSS（KiB）', action_minor: '本步进程次缺页（次）'};
+const directions = {less: '更小', same: '相同', more: '更大'};
+const source = 'lessons/demand/student.h';
+const positive = v => Number.isSafeInteger(v) && v > 0;
+const hash = v => typeof v === 'string' && /^[a-f0-9]{64}$/.test(v);
+
+export function validatePlan(plan) {
+  if (!sizes.includes(plan?.a) || !sizes.includes(plan.b) || plan.a === plan.b)
+    throw Error('请为 A、B 选择不同的申请尺寸。');
+  if (!Object.hasOwn(phases, plan.phase) || !Object.hasOwn(metrics, plan.metric)
+      || !positive(plan.rounds) || plan.rounds > 5) throw Error('请核对阶段、指标和轮数。');
+  if (!Object.hasOwn(directions, plan.guess)) throw Error('先预测 B 相对 A 的变化方向。');
+  if (typeof plan.reason !== 'string' || !plan.reason.trim() || plan.reason.length > 500)
+    throw Error('用一句话写下预测理由，再保存方案。');
+  return plan;
+}
+
+export function compareDesign(plan, report) {
+  validatePlan(plan);
+  if (report?.data_origin !== 'real_execution' || report.integrity?.status !== 'verified'
+      || report.status !== 'completed' || report.student_contract?.status !== 'passed'
+      || !hash(report.original_report_sha256) || !hash(report.sources?.[source]))
+    throw Error('请选择通过 C 判题、采集和原件核验的学生记录。');
+  const cases = report.cases.filter(c => c.suite === 'course' && c.parameters?.course_code === 'student');
+  if (cases.some(c => !positive(c.parameters.repeat) || c.parameters.repeat > plan.rounds))
+    throw Error('实测轮数与方案不一致，请核对运行命令或选择匹配记录。');
+  function read(size, repeat) {
+    const found = cases.filter(c => c.parameters.requested_kib === size && c.parameters.repeat === repeat);
+    const label = '第 ' + repeat + ' 轮 ' + kib(size);
+    if (found.length !== 1) throw Error(label + ' 缺失或重复，不能配对。');
+    const [c] = found;
+    if (c.integrity !== 'verified' || c.status !== 'completed' || c.validation?.status !== 'passed')
+      throw Error(label + ' 未通过案例核验。');
+    const cond = c.data?.condition;
+    if (!positive(cond?.page_bytes) || cond.page_bytes !== report.environment?.page_bytes
+        || cond.requested_kib !== size || cond.course_code !== 'student')
+      throw Error(label + ' 的采集条件与报告不符。');
+    const samples = (c.data.samples || []).filter(s => s.phase === plan.phase);
+    const s = samples[0];
+    if (samples.length !== 1 || !Number.isSafeInteger(s[plan.metric]) || s[plan.metric] < 0
+        || (plan.metric === 'rss_kib' && s.mapping_present !== true))
+      throw Error(label + ' 缺少唯一有效的本步读数。');
+    return {id:c.id, value:s[plan.metric], written:s.written_positions};
+  }
+  const rows = Array.from({length:plan.rounds}, (_, i) => {
+    const a = read(plan.a, i + 1), b = read(plan.b, i + 1);
+    return {repeat:i + 1, a, b, delta:b.value - a.value};
+  });
+  const sorted = rows.map(r => r.delta).sort((a,b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  const median = sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+  const direction = n => n === 0 ? 'same' : n > 0 ? 'more' : 'less';
+  return {rows, median, direction:direction(median), hits:rows.filter(r => direction(r.delta) === plan.guess).length};
+}
+
+const signed = n => (n > 0 ? '+' : '') + n;
+export function designSummary(plan, report) {
+  const {rows, median, direction, hits} = compareDesign(plan, report);
+  const env = report.environment;
+  const unit = plan.metric === 'rss_kib' ? 'KiB' : '次';
+  return `<h3>${phases[plan.phase]} · ${metrics[plan.metric]}</h3>
+    <p>A 申请 ${kib(plan.a)}，B 申请 ${kib(plan.b)}。你预测 B ${directions[plan.guess]}。理由：${esc(plan.reason)}</p>
+    <p><strong>B − A 差值中位数 ${signed(median)} ${unit}</strong>，${hits} / ${rows.length} 轮与预测一致。
+    ${direction === plan.guess ? '中位数方向符合预测。' : '中位数方向与预测不同，请逐轮检查。'}</p>
+    ${table(['轮次','A','B','B − A','累计写入位置 A / B'], rows.map(r => [
+      r.repeat, r.a.value, r.b.value, signed(r.delta), (r.a.written ?? '—') + ' / ' + (r.b.written ?? '—')]))}
+    <p>${plan.metric === 'rss_kib' ? 'RSS 统计整个目标映射，可能包含分配器使用的其他内存。' : '次缺页只统计当前动作期间的进程增量，不能直接当作新增物理页数。'}
+    同一阶段写入的位置数可能不同。请结合步长和写入范围解释差值。</p>
+    <details><summary>核对运行、案例与源码</summary>
+    <p>历史实测 · ${esc(report.run_id)} · ${esc(env.kernel)} · 基础页 ${env.page_bytes} 字节</p>
+    <p>报告 SHA-256 <code>${esc(report.original_report_sha256)}</code><br>学生源码 SHA-256 <code>${esc(report.sources[source])}</code></p>
+    ${rows.map(r => '<p>第 ' + r.repeat + ' 轮 · ' + esc(r.a.id) + ' / ' + esc(r.b.id) + '</p>').join('')}</details>`;
+}
+
+export async function codeHash(code) {
+  const bytes = new TextEncoder().encode(code);
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  return Array.from(new Uint8Array(digest), n => n.toString(16).padStart(2, '0')).join('');
+}
+
+function bindEditor(host, key, invalidate) {
+  const editor = host.querySelector('[data-code]');
+  const message = host.querySelector('[data-code-status]');
+  const save = host.querySelector('[data-download-code]');
+  const details = host.querySelector('.design-editor');
+  const draftKey = key + '-code';
+  try {
+    const saved = localStorage.getItem(draftKey);
+    if (saved !== null) editor.value = saved;
+  } catch { /* Storage is optional. */ }
+  let loading = false;
+  details.addEventListener('toggle', async () => {
+    if (!details.open || loading || editor.value) return;
+    loading = true;
+    const revision = editor.value;
+    try {
+      const {student} = await api('/api/lesson');
+      if (typeof student !== 'string') throw Error();
+      if (editor.value === revision) {
+        editor.value = student;
+        invalidate();
+      }
+    } catch { message.textContent = '模板加载失败，可粘贴自己的 student.c。'; }
+    finally { loading = false; }
+  });
+  editor.addEventListener('input', () => {
+    invalidate();
+    try {
+      localStorage.setItem(draftKey, editor.value);
+      message.textContent = '代码草稿保存在当前浏览器。';
+    } catch { message.textContent = '本机无法保存草稿，请及时下载代码。'; }
+  });
+  save.addEventListener('click', () => {
+    if (!editor.value.trim()) { message.textContent = '请先填写代码。'; return; }
+    const file = URL.createObjectURL(new Blob([editor.value], {type:'text/plain;charset=utf-8'}));
+    const link = document.createElement('a');
+    link.href = file;
+    link.download = 'student.c';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(file), 1000);
+    message.textContent = '将下载的 student.c 放到项目根目录，保留原文件备份，再运行方案命令。';
+  });
+  return () => editor.value;
+}
+
+export function mountDesign(host, verification) {
+  if (!host?.querySelector) return () => {};
+  const key = 'vmobserve-student-plan-v1' + (verification ? '-verification' : '');
+  const options = items => Object.entries(items).map(([v,label]) => `<option value="${v}">${label}</option>`).join('');
+  const sizeOptions = options(Object.fromEntries(sizes.map(n => [n,kib(n)])));
+  host.innerHTML = `<summary>自主实验 · 换一个申请尺寸，读数会怎样？</summary>
+    <p>选两组尺寸，只比较同一次运行、同一阶段的记录。每轮运行全部四种尺寸。先预测，再用自己的 student.c 采集，或选择历史记录练习。</p>
+    <form>
+      <div class="design-grid">
+        <label>A 申请量<select name="a">${sizeOptions}</select></label>
+        <label>B 申请量<select name="b">${sizeOptions}</select></label>
+        <label>观察阶段<select name="phase">${options(phases)}</select></label>
+        <label>比较指标<select name="metric">${options(metrics)}</select></label>
+        <label>重复轮数<select name="rounds">${[1,2,3,4,5].map(n => '<option>'+n+'</option>').join('')}</select></label>
+        <label>B 相对 A<select name="guess" required><option value="">请选择预测</option>${options(directions)}</select></label>
+      </div>
+      <label>为什么这样猜？<textarea name="reason" rows="2" maxlength="500" required placeholder="想一想，申请空间和实际写入分别会影响什么？"></textarea></label>
+      <button class="primary" type="submit">保存方案并生成命令</button>
+    </form>
+    <p role="status"></p>
+    <details class="design-editor"><summary>编写或粘贴自己的 student.c</summary>
+      <label>实现 course_touch，只写本阶段新增位置
+        <textarea data-code rows="13" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
+      </label>
+      <button type="button" data-download-code>下载 student.c</button>
+      <p data-code-status role="status">只在本机编辑。网页不会执行代码，下载后请在实验环境运行。</p>
+    </details>
+    <div class="design-command" hidden>
+      <p>在项目根目录运行下方对应平台的命令。完成后刷新页面，选择判题记录，再核对预测。命令只使用设定的轮数。</p>
+      <details><summary>Linux / Windows 运行命令</summary><pre></pre></details>
+      <button type="button">对比当前判题记录</button>
+    </div><div class="design-output" aria-live="polite"></div>`;
+  if (globalThis.location?.hash === '#student-design') host.open = true;
+  const get = s => host.querySelector(s);
+  const form = get('form'), fields = form.elements, status = get('[role=status]');
+  const command = get('.design-command'), output = get('.design-output');
+  let plan = null, report = null, revision = 0;
+  const invalidate = () => { revision++; output.replaceChildren(); };
+  const code = bindEditor(host, key, invalidate);
+  const apply = value => {
+    plan = validatePlan(value);
+    for (const k of ['a','b','metric','phase','rounds','guess','reason']) fields.namedItem(k).value = plan[k];
+    command.hidden = false;
+    get('pre').textContent = '# Linux\npython3 -B work/run_all.py --suite course --course-code student --student-source ./student.c --repeats ' + plan.rounds
+      + '\n\n# Windows · 已配置 openEuler\n.\\work\\vm.ps1 retest -StudentSource .\\student.c --suite course --course-code student --repeats ' + plan.rounds;
+  };
+  fields.namedItem('b').value = '16384';
+  fields.namedItem('phase').value = 'write_all';
+  try {
+    const saved = localStorage.getItem(key);
+    if (saved) { apply(JSON.parse(saved)); status.textContent = '已恢复上次保存的实验方案。'; host.open = true; }
+  } catch { status.textContent = '无法恢复本机方案，可以重新填写。'; }
+  form.addEventListener('input', () => {
+    plan = null;
+    command.hidden = true;
+    invalidate();
+    status.textContent = '修改后请重新保存方案。';
+  });
+  form.addEventListener('submit', e => {
+    e.preventDefault();
+    const value = Object.fromEntries(new FormData(form));
+    for (const k of ['a','b','rounds']) value[k] = Number(value[k]);
+    invalidate();
+    try { apply(value); } catch (err) { status.textContent = err.message; return; }
+    try { localStorage.setItem(key, JSON.stringify(plan)); status.textContent = '方案已保存在本机。'; }
+    catch { status.textContent = '浏览器无法保存方案，刷新前请自行记录。'; }
+  });
+  command.querySelector('button').addEventListener('click', async () => {
+    invalidate();
+    const request = revision;
+    if (!plan) return;
+    if (!report) { output.textContent = '请先在下方选择已完成的判题记录。'; return; }
+    try {
+      const readings = designSummary(plan, report);
+      const draft = code();
+      const digest = draft.trim() && globalThis.crypto?.subtle ? await codeHash(draft) : null;
+      if (request !== revision) return;
+      const origin = !digest ? '未核对编辑器代码，以下仅为所选记录回放。'
+        : digest === report.sources[source] ? '编辑器代码与这份记录的源码哈希一致。'
+        : '编辑器代码与实测源码不同。以下仅为所选记录回放，请下载当前代码重新采集后再核对。';
+      const summary = '<p><strong>' + origin + '</strong></p>' + readings;
+      output.innerHTML = summary + '<label>我的解释与下一次复验（仅本次导出）' +
+        '<textarea rows="3" maxlength="1500" placeholder="哪一轮与预期不同？如果换一个阶段，你会怎样验证？"></textarea></label>' +
+        '<button type="button">导出实验对比 HTML</button>';
+      output.querySelector('button').addEventListener('click', () => {
+        const explanation = output.querySelector('textarea').value.trim();
+        download('<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>VMObserve 自主实验</title>' +
+          '<style>body{margin:3em auto;max-width:800px;padding:1em;font:16px/1.7 system-ui;color:#142b50;overflow-wrap:anywhere}table{border-collapse:collapse;width:100%}th,td{padding:8px;border:1px solid #bfd3ea}th{background:#edf5ff}</style>' +
+          '<h1>VMObserve · 自主实验对比</h1><p>' + (verification ? '界面验证' : '自主练习') +
+          ' · 仅核对预测与所选记录，不计成绩。</p>' + summary.replace('<details>', '<details open>') +
+          '<h2>我的解释与下一次复验</h2><p style="white-space:pre-wrap">' + esc(explanation || '未填写') + '</p></html>',
+          'vmobserve-design.html', 'text/html');
+      });
+    } catch (err) { if (request === revision) output.textContent = err.message; }
+  });
+  return next => { report = next; invalidate(); };
+}
