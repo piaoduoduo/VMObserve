@@ -224,6 +224,8 @@ def run(args):
         checkpoint()
         (out / "build").mkdir()
         report["compiler_check"] = execute([args.compiler, "--version"], out / "build/compiler.stdout.log", out / "build/compiler.stderr.log", 10)
+        if report["compiler_check"]["status"] == "cancelled" or cancellation_requested():
+            raise KeyboardInterrupt
         if getattr(args, "course_code", "reference") == "student" and any(case["suite"] == "course" for case in planned):
             grade = grade_contract(out, args.compiler, args.timeout)
             report["student_contract"] = grade
@@ -255,10 +257,14 @@ def run(args):
                     return (130 if grade["status"] == "cancelled" else 1), out
         if any(c["suite"] == "g4-fork" for c in planned):
             report["builds"]["child_prog"] = group4.build_child(out, args.compiler, execute)
+            if report["builds"]["child_prog"]["status"] == "cancelled" or cancellation_requested():
+                raise KeyboardInterrupt
             if report["builds"]["child_prog"]["status"] != "completed":
                 raise ValueError("child_prog compilation failed; see build logs")
         if any(c["suite"] == "sequence" for c in planned):
             report["trace_tool"] = execute(["strace", "--version"], out / "build/strace.stdout.log", out / "build/strace.stderr.log", 10)
+            if report["trace_tool"]["status"] == "cancelled" or cancellation_requested():
+                raise KeyboardInterrupt
             report["trace_tool"]["version"] = read_optional(out / "build/strace.stdout.log")
         for suite in dict.fromkeys(c["suite"] for c in planned):
             if suite == "course" and report.get("student_contract", {}).get("status", "passed") != "passed":
@@ -283,6 +289,8 @@ def run(args):
                 command += ["-O0", "-fno-optimize-sibling-calls", "-fno-omit-frame-pointer"]
             build = execute(command, out / "build" / f"{suite}.stdout.log", out / "build" / f"{suite}.stderr.log", 30)
             report["builds"][suite] = build
+            if build["status"] == "cancelled" or cancellation_requested():
+                raise KeyboardInterrupt
             for case in (c for c in report["cases"] if c["suite"] == suite):
                 if build["status"] != "completed":
                     case.update(error={"code": "compile_failed", "message": "See build logs", "build_status": build["status"]})

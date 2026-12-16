@@ -1,5 +1,16 @@
 # 实际验证记录
 
+## 2026-12-16 冻结前收口复核与边缘修复
+
+受验基线为 `13f82ff`（含 12 月 8–15 日合入的笔记完整备份、3.3 原位翻步与选页预测、COW/THP 预测核对、3.2 跨运行验证及网页内 Linux 命名空间隔离 C 编程实战），并在独立收口分支补充三处边缘修复：课程笔记备份导入保留本地已选不同阶段、编译阶段被取消时规范落盘 `cancelled`（退出码 `130`）、3.3 释放态缺少样本时安全判空，以及 Windows 进程退出测试同步等待目标子进程。
+
+在 Windows 11（Python 3.11.8、Node v24.18.0）执行只读自检与无浏览器统一回归：
+
+- `python -B work/doctor.py`：退出码 `0`（`replay / ready`，15 份内置记录全部 `verified`）。
+- `python -B tests/run_regression.py --skip-browser`：状态 `partial`（退出码 `2`，显式跳过浏览器）；其中 Python **152/152** 项通过、Node **118/118** 项通过、`work/verify_submission.py` 十份随仓实测全部通过。
+
+边界说明：本轮未在当前 Windows 主机运行可见浏览器自动化（`browser` 阶段为 `not_run`），未新增 Linux 实采，也不代替独立学生试用；合并推送至 `main` 后，需在图形桌面环境补跑完整 `python -B tests/run_regression.py`（不带 `--skip-browser`，取得 `complete: true` 收据）并另行登记真实学生试用结果。
+
 ## 2026-12-07 采集取消与异常恢复
 
 受验实现基于 `1433d22` 的工作区，完成验收后已获用户批准提交与推送。本轮统一回归在 `output/regression/20261207-lifecycle-final-02/` 保存源码清单、Python/Node/十份随仓实测、10 组可见浏览器检查与真实下载后核验；收据为 `passed`、`complete=true`，包含 146 项 Python、85 项 Node，检查期间源码未变化。浏览器取消/恢复响应明确模拟，不冒充 Linux 采集；本条审核状态与验收结果说明在批准提交时更新，不改变受验实现。

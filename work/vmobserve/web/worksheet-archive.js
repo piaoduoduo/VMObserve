@@ -140,7 +140,11 @@ export function mergeWorksheetArchive(notes, archive, origin) {
   let keptDrafts = 0;
   for (const [key, draft] of [[id, current], ...Object.entries(otherDrafts)]) {
     if (!worksheetHasDraft(draft)) continue;
-    if (worksheetHasText(next.drafts[key]) || (!worksheetHasText(draft) && worksheetHasDraft(next.drafts[key]))) {
+    const local = next.drafts[key];
+    const localPhase = phases.has(local?.phase) ? local.phase : '';
+    if (worksheetHasText(local)
+        || (localPhase && localPhase !== draft.phase)
+        || (!worksheetHasText(draft) && worksheetHasDraft(local))) {
       keptDrafts++;
       continue;
     }

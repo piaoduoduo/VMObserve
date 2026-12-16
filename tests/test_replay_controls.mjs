@@ -396,6 +396,9 @@ test('3.3 release reports absent, retained and controlled mappings without inven
     assert.match(content.innerHTML, /未记录释放后的映射状态/);
     assert.match(content.innerHTML, /目标映射 RSS<\/dt><dd>—/);
     assert.doesNotMatch(content.innerHTML, /旧地址已无映射|映射已撤销|映射仍保留/);
+    report.cases[0].data.samples = report.cases[0].data.samples.slice(0, -1);
+    renderGroup3();
+    assert.match(content.innerHTML, /未记录释放后的映射状态|写完/);
   });
   withReplay(content => {
     state.phase = 5;

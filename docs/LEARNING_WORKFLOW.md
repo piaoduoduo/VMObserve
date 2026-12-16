@@ -93,4 +93,4 @@ python -m unittest discover -s tests -q
 node --test tests/test_notes_store.mjs tests/test_comparison_data.mjs
 ~~~
 
-Node 仅用于开发测试，回放服务仍只需 Python。2026-11-19 本轮结果：Python 66 项、Node 27 项通过。真实浏览器另检查导入恢复、搜索与撤销、跨记录对照、手机宽度、存储失败和原有课程流程；未新增 Linux 探针运行或教学效果数据。
+Node 仅用于开发测试，回放服务仍只需 Python。完整工作区回归请运行 `python -B tests/run_regression.py`（见[统一回归验收](REGRESSION.md)与[验证记录](VERIFICATION.md)；2026-12-16 无浏览器基线为 Python 152 项、Node 118 项与十份随仓实测通过）。2026-11-19 历史基线记录为 Python 66 项、Node 27 项通过，当时真实浏览器另检查导入恢复、搜索与撤销、跨记录对照、手机宽度、存储失败和原有课程流程，未新增 Linux 探针运行或教学效果数据。

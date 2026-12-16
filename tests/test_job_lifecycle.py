@@ -110,7 +110,8 @@ class ProcessLifecycleTests(unittest.TestCase):
                 state = wait_until(lambda: read_json(folder/'out.process.json') if read_json(folder/'out.process.json').get('cleanup',{}).get('status') == 'confirmed' else None)
                 self.assertEqual(state['reason'], 'owner_exited')
                 self.assertEqual(state['cleanup']['status'], 'confirmed')
-                wait_until(lambda: not alive(state['guard_pid']))
+                wait_until(lambda: not alive(state['guard_pid'])
+                           and (not state.get('target_pid') or not alive(state['target_pid'])))
             finally:
                 if owner.poll() is None:
                     owner.kill()
@@ -167,6 +168,29 @@ class ProcessLifecycleTests(unittest.TestCase):
                 first.close()
             second = ServiceLease(temporary)
             second.close()
+
+    def test_cancellation_during_compile_marks_run_cancelled_not_compile_failed(self):
+        from vmobserve import runner
+        with tempfile.TemporaryDirectory() as temporary:
+            out_root = Path(temporary)
+            args = runner.parser().parse_args(['--suite', 'course', '--repeats', '1', '--output', str(out_root)])
+            def fake_execute(cmd, stdout, stderr, timeout, **kwargs):
+                Path(stdout).write_text('', encoding='utf-8')
+                Path(stderr).write_text('', encoding='utf-8')
+                if any(str(x).endswith('allocator_probe.c') for x in cmd):
+                    return {'command': [str(x) for x in cmd], 'status': 'cancelled', 'exit_code': 130,
+                            'error': {'code': 'cancelled', 'message': 'process cancelled'}, 'cleanup': {'status': 'confirmed'}}
+                return {'command': [str(x) for x in cmd], 'status': 'completed', 'exit_code': 0,
+                        'error': None, 'cleanup': {'status': 'confirmed'}}
+            with (patch('vmobserve.runner.collection_environment_issue', return_value=None),
+                  patch('vmobserve.runner.execute', side_effect=fake_execute)):
+                code, run_dir = runner.run(args)
+            rep = read_json(run_dir / 'report.json')
+            self.assertEqual(code, 130)
+            self.assertEqual(rep['status'], 'cancelled')
+            self.assertFalse(rep['completed'])
+            self.assertEqual(rep['builds']['course']['status'], 'cancelled')
+            self.assertTrue(all(c['status'] == 'not_run' and c.get('error') is None for c in rep['cases']))
 
     def test_remote_cleanup_pending_cannot_be_overridden_by_a_cancelled_client(self):
         with tempfile.TemporaryDirectory() as temporary, patch('vmobserve.server.WORK',Path(temporary)/'work'):

@@ -59,6 +59,31 @@ test('repeated imports deduplicate records even when JSON key order differs and 
   assert.equal(result.notes.drafts[worksheetDraftId(evidence)].prediction, '本地尚未导出的修改');
 });
 
+test('import preserves a locally selected different phase even before text is typed, while restoring same-phase text', () => {
+  const id = worksheetDraftId(evidence);
+  const diffPhaseLocal = empty();
+  diffPhaseLocal.drafts[id] = {
+    prediction: '', explanation: '', result_notes: '', own_trial: '', extension: '',
+    phase: 'write_quarter', evidence: {...evidence, phase: 'write_quarter'}
+  };
+  const kept = mergeWorksheetArchive(diffPhaseLocal, archive(), 'learner_notes');
+  assert.equal(kept.keptDrafts, 1);
+  assert.deepEqual(kept.restoredDrafts, []);
+  assert.equal(kept.notes.drafts[id].phase, 'write_quarter');
+  assert.equal(kept.notes.drafts[id].prediction, '');
+
+  const samePhaseLocal = empty();
+  samePhaseLocal.drafts[id] = {
+    prediction: '', explanation: '', result_notes: '', own_trial: '', extension: '',
+    phase: 'write_half', evidence: {...evidence, phase: 'write_half'}
+  };
+  const restored = mergeWorksheetArchive(samePhaseLocal, archive(), 'learner_notes');
+  assert.equal(restored.keptDrafts, 0);
+  assert.deepEqual(restored.restoredDrafts, [id]);
+  assert.equal(restored.notes.drafts[id].phase, 'write_half');
+  assert.equal(restored.notes.drafts[id].prediction, text.prediction);
+});
+
 test('import does not attach an unbound legacy draft or another case to the current evidence', () => {
   const file = archive();
   file.draft_selected_evidence = null;

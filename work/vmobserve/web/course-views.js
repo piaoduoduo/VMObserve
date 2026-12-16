@@ -166,8 +166,8 @@ const demandActions = {
 };
 
 function demandRelease(sample) {
-  if (sample.mapping_present === true) return '旧地址处映射仍保留，RSS 统计整段映射。';
-  if (sample.mapping_present === false) return '本轮 smaps 中旧地址已无映射，RSS 无读数。';
+  if (sample?.mapping_present === true) return '旧地址处映射仍保留，RSS 统计整段映射。';
+  if (sample?.mapping_present === false) return '本轮 smaps 中旧地址已无映射，RSS 无读数。';
   return '未记录释放后的映射状态。';
 }
 
