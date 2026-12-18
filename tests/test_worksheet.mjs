@@ -272,6 +272,9 @@ test('worksheet preserves phase, isolates attempts and offers explicit legacy re
     const savedPage = () => JSON.parse(store.get(key + '-ui-test')).records.at(-1).evidence.tracked_page;
     assert.deepEqual(savedPage(), {page_index: 32768, vaddr: '7feb7d1aa000',
       present: true, swapped: false, expected_written: false});
+    await open('tracker', 'write_quarter', true);
+    assert.equal(element('#worksheet-page').hidden, true);
+    assert.equal(element('#prediction').value, '');
     await open('tracker', '', true);
     assert.match(element('#worksheet-back').href, /step=2&page=32768$/);
     element('#lesson-phase').value = 'write_half';

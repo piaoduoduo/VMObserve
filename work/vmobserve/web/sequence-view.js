@@ -204,7 +204,7 @@ function explanation(data, phase, join) {
     const {method, observation} = releaseResult(data);
     return `free 把三个块还给分配器，之后不能再读写这些地址。${method ? `这一步${method}。` : ''}再查映射表，${observation}。`;
   }
-  if (join && phase === 3) return `第二次和第三次 malloc 各拿到一个独立的块。两次 mmap 返回的都是可读写的私有匿名区间（rw-p），第 ${join.low} 次的终点正好接上第 ${join.high} 次的起点，中间没有空隙。再看申请后的 smaps，两根指针落在同一行，说明 Linux 把相邻且属性一致的匿名区域合并成了一段映射。`;
+  if (join && phase === 3) return `第二次和第三次 malloc 各拿到一个独立的块。两次 mmap 返回的都是可读写的私有匿名区间（rw-p），p${join.low} 对应的映射终点正好接上 p${join.high} 对应的映射起点，中间没有空隙。再看申请后的 smaps，两根指针落在同一行，说明 Linux 把相邻且属性一致的匿名区域合并成了一段映射。`;
   const action = data.actions[phase - 1];
   const source = action.allocation_source;
   let mmapNote = '分配器用 mmap 向 Linux 单独要一片匿名内存，再把可用部分的指针交还给程序。';
@@ -486,9 +486,9 @@ function renderObservation(c, phase, exerciseHtml = '', codePanel = '', syncBann
   const current = sample.blocks[phase - 1];
   const previousArea = join && data.samples[2].blocks[1].mapping;
   const sizeChange = previousArea && current.mapping.size_kib === previousArea.size_kib + join.third.sizeKib
-    ? `<p>第③步这个框已有 ${kib(previousArea.size_kib)}。第三次 mmap 又映射了 ${kib(join.third.sizeKib)}，现在整段是 ${kib(current.mapping.size_kib)}。这是地址范围，驻留量另看 RSS。</p>` : '';
-  const evidence = join ? `<div class="mmap-evidence"><p>第 2 次 mmap　<code>${range({start:ptr(join.second.startHex),end:ptr(join.second.endHex)})}</code></p>
-    <p>第 3 次 mmap　<code>${range({start:ptr(join.third.startHex),end:ptr(join.third.endHex)})}</code></p>
+    ? `<p>第③步时，p2 所在的映射已有 ${kib(previousArea.size_kib)}。申请 p3 时，mmap 又映射了 ${kib(join.third.sizeKib)}，现在整段是 ${kib(current.mapping.size_kib)}。这是地址范围，驻留量另看 RSS。</p>` : '';
+  const evidence = join ? `<div class="mmap-evidence"><p>p2 对应的 mmap　<code>${range({start:ptr(join.second.startHex),end:ptr(join.second.endHex)})}</code></p>
+    <p>p3 对应的 mmap　<code>${range({start:ptr(join.third.startHex),end:ptr(join.third.endHex)})}</code></p>
     <p>共同边界是 <code>${ptr(join.seam)}</code>。这个地址属于较高的区间。首尾相接的是两次 mmap 的范围，p2 和 p3 各自仍有自己的起点和长度。</p>${sizeChange}</div>` : '';
   const formulaBar = phase > 0 && phase < 4 && related.length ? `<div class="rss-formula-bar" aria-label="按映射段去重算式">
     <span class="formula-label">${join ? '去重算式（p2、p3 共用同一段，绝不算两遍）' : '按映射段统计 RSS'}</span>
@@ -508,7 +508,7 @@ function renderObservation(c, phase, exerciseHtml = '', codePanel = '', syncBann
     <p class="map-total">程序手中还有 <strong>${sample.count} 块</strong>。${phase === 0 ? '从下一步起，用返回指针找它所在的外框。' : `${phase === 4 ? '按旧地址范围查到' : '这些块共涉及'} <strong>${sample.related_vma_count} 段映射</strong>${phase === 4 ? `（合计 RSS ${kib(sample.related_rss_kib)}）` : ''}。`}</p>${formulaBar}
     <details class="secondary-fold"><summary>${join ? '为什么两个块落在同一段？' : 'Linux 怎么处理这一步？'}</summary>
       <p>${esc(explanation(data, phase, join))}</p><p>${esc(heapChange(data, phase))}</p>
-      ${join?.third.kernelChooses ? `<p>为什么 p3 在 p2 ${join.low === 3 ? '前面' : '后面'}？第三次调用的第一个参数是 NULL，分配器请内核挑一块足够大的空地址范围。这一次内核选中了 p2 的${join.low === 3 ? '低' : '高'}地址一侧。再运行一次，可以用两个 mmap 的返回地址检查位置。</p>` : ''}</details>
+      ${join?.third.kernelChooses ? `<p>为什么 p3 在 p2 ${join.low === 3 ? '前面' : '后面'}？申请 p3 时，分配器传给 mmap 的第一个参数是 NULL，请内核挑一块足够大的空地址范围。这一次内核选中了 p2 的${join.low === 3 ? '低' : '高'}地址一侧。再运行一次，可以用两个 mmap 的返回地址检查位置。</p>` : ''}</details>
     <details class="secondary-fold"><summary>${join ? '看 p2、p3 所在的映射行与系统调用记录' : '核对本步 smaps 映射行与系统调用记录'}</summary>
       <p class="raw-guide">可点下方「找本步映射和 RSS」与「找 brk、mmap 和 munmap」对照原文${join ? '，或点「对照第三次申请前后」看区间合并' : ''}。</p>
       ${evidence}${phase ? `<p>按涉及的映射逐段相加，合计 RSS 为 <strong>${esc(sequenceRssEquation(sample, related))}</strong>。</p>` : '<p>采集程序额外保留了这份申请前快照，供后面几步对照。</p>'}${raw}</details>

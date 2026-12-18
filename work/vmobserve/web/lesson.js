@@ -1,7 +1,7 @@
 import { mountDesign, runStudentCode, watchStudentRun } from './student-design.js';
 import { directory, viewCases } from './curriculum.js';
 import { labels, loadOriginalPs, kib, table } from './ui.js';
-import { worksheetPage, mergeWorksheetArchive, matchWorksheetEvidence, worksheetBackupDrafts, worksheetBackupSchema, worksheetDraftId, worksheetHasDraft, worksheetHasText } from './worksheet-archive.js';
+import { worksheetPage, worksheetPageIndex, indexWorksheetDrafts, mergeWorksheetArchive, matchWorksheetEvidence, worksheetBackupDrafts, worksheetBackupSchema, worksheetDraftId, worksheetHasDraft, worksheetHasText } from './worksheet-archive.js';
 
 const $ = s => document.querySelector(s);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -46,7 +46,7 @@ function showDraft(draft) {
 function persist(record) {
   try {
     const saved = JSON.parse(localStorage.getItem(key));
-    if (saved?.drafts) notes.drafts = {...notes.drafts, ...saved.drafts};
+    if (saved?.drafts) notes.drafts = {...notes.drafts, ...indexWorksheetDrafts(saved.drafts)};
     if (Array.isArray(saved?.records) && saved.records.length >= notes.records.length) notes.records = saved.records;
   } catch {
     // The current form and the in-memory drafts remain available for export.
@@ -72,7 +72,7 @@ function binding() {
   if (!c) return null;
   const tracked = worksheetPage(c, $('#lesson-phase')?.value, trackedIndex);
   return {
-    ...(tracked ? {tracked_page: tracked} : {}),
+    ...(tracked ? {tracked_page: tracked} : trackedIndex !== null ? {selected_page_index: trackedIndex} : {}),
     selected_record: identifier,
     run_id: report.run_id,
     case_id: c.id,
@@ -109,17 +109,24 @@ async function loadObservation() {
     $('#error').textContent = '这份记录缺少可引用的按需调页数据。请到原始证据查看原因。';
     return;
   }
-  const nextDraft = worksheetDraftId({report_sha256: report.original_report_sha256, case_id: c.id});
+  const identity = {report_sha256: report.original_report_sha256, case_id: c.id};
+  if (c.suite === 'demand512' && !c.parameters.thp_advice) {
+    const page = query.get('page');
+    if (/^\d+$/.test(page) && Number.isSafeInteger(Number(page))) {
+      trackedIndex = Number(page);
+    } else if (page === null && !query.has('phase') && !notes.drafts[worksheetDraftId(identity)]) {
+      // Resume a page only for a bare case link with no whole-case draft.
+      const latest = Object.values(notes.drafts)
+        .filter(d => d.evidence?.report_sha256 === identity.report_sha256 && d.evidence.case_id === c.id)
+        .sort((a,b) => String(b.updated_at || '').localeCompare(String(a.updated_at || '')))[0];
+      trackedIndex = worksheetPageIndex(latest?.evidence);
+    }
+  }
+  const nextDraft = worksheetDraftId(identity, trackedIndex);
   if (notes.drafts[nextDraft]?.evidence) matchWorksheetEvidence(report, notes.drafts[nextDraft].evidence);
   selectedCase = c;
   draftId = nextDraft;
   showDraft(notes.drafts[draftId]);
-  if (c.suite === 'demand512' && !c.parameters.thp_advice) {
-    const page = query.get('page');
-    const requested = page === null ? notes.drafts[draftId]?.evidence?.tracked_page?.page_index
-      : /^\d+$/.test(page) ? Number(page) : null;
-    if (Number.isSafeInteger(requested) && requested >= 0) trackedIndex = requested;
-  }
   $('#provenance').textContent = (report.data_origin === 'real_execution' ? '实测回放' : '保存的记录') + ' · ' + (report.environment?.distribution?.PRETTY_NAME || report.environment?.system || '系统未记录');
   showCase(c);
   bindObservationEvidence(c, query.get('phase'));
@@ -174,14 +181,15 @@ async function openWorksheet(evidence, phase = evidence.phase) {
   persist();
   const query = new URLSearchParams({run: id, case: evidence.case_id});
   if (phase) query.set('phase', phase);
-  if (evidence.tracked_page) query.set('page', evidence.tracked_page.page_index);
+  const page = worksheetPageIndex(evidence);
+  if (page !== null) query.set('page', page);
   if (verification) query.set('verification', '1');
   location.assign('/lesson?' + query + '#case-observation');
 }
 
 function restoreWorksheetDraft(value) {
   restoreBackup = {...formValues(), phase: $('#lesson-phase')?.value || '', trackedIndex};
-  trackedIndex = value.evidence?.tracked_page?.page_index ?? null;
+  trackedIndex = worksheetPageIndex(value.evidence);
   showDraft(value);
   $('#lesson-phase').value = value.evidence?.phase || value.phase || '';
   syncObservation();
@@ -202,17 +210,18 @@ function renderWorksheetLibrary() {
     const evidence = draft.evidence;
     const caseName = evidence?.case_id || (id === 'unbound' ? '未引用实测的草稿' : '早期案例草稿');
     return `<li><strong>${esc(caseName)}</strong>${evidence ? ` · ${esc(evidence.run_id)}` : ''}
+      ${worksheetPageIndex(evidence) !== null ? ' · #' + esc(worksheetPageIndex(evidence)) : ''}
       ${draft.phase ? ` · ${esc(draft.phase)}` : ''}
       ${evidence ? `<button type="button" data-worksheet-draft="${esc(id)}">打开草稿</button>`
         : ' · 缺少可跳转的原报告引用'}
       ${worksheetHasText(draft) ? `<details><summary>预览草稿</summary>${worksheetTextPreview(draft)}</details>` : ''}</li>`;
   }).join('')}</ul>${drafts.length > 100 ? '<p>显示最近 100 份；完整备份包含全部草稿。</p>' : ''}`
-    : '<p class="detail-copy">当前没有其他案例的草稿。</p>';
+    : '<p class="detail-copy">当前没有其他草稿。</p>';
   const records = notes.records.map((record, index) => ({record, index})).reverse().slice(0, 100);
   $('#worksheet-entries').innerHTML = records.length ? records.map(({record, index}) => {
     const evidence = record.evidence;
     const same = evidence && worksheetDraftId(evidence) === draftId;
-    return `<article class="note-card"><p><strong>${esc(evidence?.case_id || '旧笔记')}</strong> · ${esc(evidence?.phase || '整组六步')}${evidence?.tracked_page ? ' · #' + esc(evidence.tracked_page.page_index) : ''}</p>
+    return `<article class="note-card"><p><strong>${esc(evidence?.case_id || '旧笔记')}</strong> · ${esc(evidence?.phase || '整组六步')}${worksheetPageIndex(evidence) !== null ? ' · #' + esc(worksheetPageIndex(evidence)) : ''}</p>
       <p class="detail-copy">${esc(evidence?.run_id)} · ${esc(record.saved_at)}</p>
       ${worksheetTextPreview(record)}
       <div class="actions">${evidence ? `<button data-worksheet-open="${index}">打开对应案例</button>` : ''}
@@ -267,7 +276,7 @@ $('#worksheet-file').addEventListener('change', async event => {
     try { archive = JSON.parse((await file.text()).replace(/^\uFEFF/, '')); }
     catch { throw new Error('文件不是有效的 JSON，未导入任何内容。'); }
     const local = JSON.parse(localStorage.getItem(key) || JSON.stringify(notes));
-    const base = {records: [...(local.records || []), ...notes.records], drafts: {...notes.drafts, ...local.drafts}};
+    const base = {records: [...(local.records || []), ...notes.records], drafts: {...notes.drafts, ...indexWorksheetDrafts(local.drafts || {})}};
     base.drafts[draftId] = {...formValues(), phase: $('#lesson-phase')?.value || '', evidence: binding()};
     const merged = mergeWorksheetArchive(base, archive, answerOrigin);
     const activeRestored = merged.restoredDrafts.includes(draftId);
@@ -284,7 +293,7 @@ $('#worksheet-file').addEventListener('change', async event => {
     if (activeRestored) {
       showDraft(notes.drafts[draftId]);
       if (selectedCase) {
-        trackedIndex = notes.drafts[draftId].evidence?.tracked_page?.page_index ?? null;
+        trackedIndex = worksheetPageIndex(notes.drafts[draftId].evidence);
         $('#lesson-phase').value = notes.drafts[draftId].phase;
         syncObservation();
       }
@@ -334,7 +343,7 @@ try {
   if (saved) {
     const parsed = JSON.parse(saved);
     if (Array.isArray(parsed.records)) notes.records = parsed.records;
-    if (parsed.drafts && typeof parsed.drafts === 'object' && !Array.isArray(parsed.drafts)) notes.drafts = parsed.drafts;
+    if (parsed.drafts && typeof parsed.drafts === 'object' && !Array.isArray(parsed.drafts)) notes.drafts = indexWorksheetDrafts(parsed.drafts);
     else if (worksheetHasText(parsed)) notes.drafts.unbound = parsed;
   }
 } catch (e) {
@@ -452,6 +461,7 @@ async function loadStudentLab() {
       revision++;
       const disabled = picker.disabled;
       picker.disabled = refresh.disabled = true;
+      if (!disabled) picker.selectedIndex = -1;
       result.replaceChildren();
       setDesignReport(null);
       notify('');
@@ -461,6 +471,7 @@ async function loadStudentLab() {
         return receive(records, {id}, report, true);
       } catch (err) {
         picker.disabled = disabled;
+        notify(disabled ? '暂无判题记录。' : '本次未载入结果。可从上方选择以前的判题记录。');
         throw err;
       } finally { refresh.disabled = false; }
     },

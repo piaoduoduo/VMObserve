@@ -411,6 +411,11 @@ def verify_worksheet_file(path, roots):
                 "action_major": sample.get("action_major")}
         if "tracked_page" in evidence:
             row["tracked_page"] = verified_worksheet_page(case, phase, evidence["tracked_page"], label)
+        if "selected_page_index" in evidence:
+            index = evidence["selected_page_index"]
+            require("tracked_page" not in evidence and type(index) is int and index >= 0
+                    and case["suite"] == "demand512" and not params.get("thp_advice"),
+                    f"{label}: invalid page selection")
         return row
 
     for index, note in enumerate(records, 1):
@@ -423,7 +428,15 @@ def verify_worksheet_file(path, roots):
     other_drafts = notes.get("other_drafts") if backup else {}
     require(isinstance(other_drafts, dict) and len(other_drafts) <= 9999, "invalid worksheet backup drafts")
     drafts_without_evidence = 0
-    current_identity = [draft["report_sha256"], draft["case_id"]] if draft is not None else None
+
+    def draft_identity(value):
+        if value is None:
+            return None
+        key = [value["report_sha256"], value["case_id"]]
+        page = value.get("tracked_page", {}).get("page_index", value.get("selected_page_index"))
+        return key if page is None else key + [page]
+
+    seen_drafts = {tuple(draft_identity(draft) or ())}
     for index, (key, entry) in enumerate(other_drafts.items(), 1):
         label = f"backup draft {index}"
         require(isinstance(entry, dict) and "evidence" in entry, f"{label}: invalid draft")
@@ -434,18 +447,25 @@ def verify_worksheet_file(path, roots):
                 identity = json.loads(key[len("evidence:"):])
             except json.JSONDecodeError as exc:
                 raise ValueError(f"{label}: invalid draft identity") from exc
-            require(isinstance(identity, list) and len(identity) == 2
+            require(isinstance(identity, list) and (len(identity) == 2 or
+                    (len(identity) == 3 and type(identity[2]) is int and identity[2] >= 0))
                     and isinstance(identity[0], str) and re.fullmatch("[0-9a-f]{64}", identity[0])
                     and valid_run_name(identity[1]), f"{label}: invalid draft identity")
-        require(identity != current_identity, f"{label}: repeats the current draft")
         evidence = entry["evidence"]
         if evidence is None:
+            require(identity is None or len(identity) == 2, f"{label}: invalid draft identity")
             drafts_without_evidence += 1
-            continue
-        row = check(evidence, label)
-        require(identity == [row["report_sha256"], row["case_id"]], f"{label}: draft identity mismatch")
-        require(entry.get("phase") == (row["phase"] or ""), f"{label}: draft stage mismatch")
-        verified.append(row)
+        else:
+            row = check(evidence, label)
+            expected = draft_identity(evidence)
+            # Older backups used a case-only key even for a selected page.
+            require(identity == expected or identity == expected[:2], f"{label}: draft identity mismatch")
+            identity = expected
+            require(entry.get("phase") == (row["phase"] or ""), f"{label}: draft stage mismatch")
+            verified.append(row)
+        key_tuple = tuple(identity or ())
+        require(key_tuple not in seen_drafts, f"{label}: repeats the current draft or another draft")
+        seen_drafts.add(key_tuple)
 
     require(verified, "worksheet has no evidence bindings to verify")
     result = {"schema_version": "vmobserve.worksheet-verification/v1", "status": "passed",

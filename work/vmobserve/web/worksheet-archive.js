@@ -13,8 +13,26 @@ const stable = value => JSON.stringify(value, (_, item) => object(item)
 const clone = value => JSON.parse(JSON.stringify(value));
 const fail = () => { throw new Error('课程笔记的内容或证据绑定不完整，未导入任何内容。'); };
 
-export function worksheetDraftId(evidence) {
-  return evidence ? 'evidence:' + JSON.stringify([evidence.report_sha256, evidence.case_id]) : 'unbound';
+// A page selected for navigation is not necessarily sampled at this stage.
+export const worksheetPageIndex = evidence => evidence?.tracked_page?.page_index ?? evidence?.selected_page_index ?? null;
+
+export function worksheetDraftId(evidence, page = worksheetPageIndex(evidence)) {
+  if (!evidence) return 'unbound';
+  const identity = [evidence.report_sha256, evidence.case_id];
+  if (page !== null) identity.push(page);
+  return 'evidence:' + JSON.stringify(identity);
+}
+
+// Migrate only the old case-only key. A mislabeled page must still fail validation.
+export function indexWorksheetDrafts(drafts) {
+  const indexed = Object.create(null);
+  for (const [key, draft] of Object.entries(drafts)) {
+    const evidence = draft?.evidence;
+    const id = evidence && key === worksheetDraftId(evidence, null) ? worksheetDraftId(evidence) : key;
+    if (Object.hasOwn(indexed, id)) fail();
+    indexed[id] = draft;
+  }
+  return indexed;
 }
 
 export function worksheetHasText(value) {
@@ -37,6 +55,8 @@ export function worksheetPage(c, phase, index) {
 function validateEvidence(evidence) {
   if (!object(evidence) || !name(evidence.run_id) || !name(evidence.case_id) || !hash(evidence.report_sha256)
       || (evidence.phase !== null && !phases.has(evidence.phase))) fail();
+  if ('selected_page_index' in evidence && ('tracked_page' in evidence ||
+      !Number.isSafeInteger(evidence.selected_page_index) || evidence.selected_page_index < 0)) fail();
   if ('tracked_page' in evidence) {
     const page = evidence.tracked_page;
     if (!object(page) || !['allocated', 'write_quarter', 'write_half', 'write_all'].includes(evidence.phase)
@@ -64,13 +84,13 @@ function validateText(value) {
       && value[field].length <= 100000)) fail();
 }
 
-function validDraftId(id) {
+function validUnboundDraftId(id) {
   if (id === 'unbound') return true;
   if (!id.startsWith('evidence:')) return false;
   try {
     const identity = JSON.parse(id.slice('evidence:'.length));
     return Array.isArray(identity) && identity.length === 2 && hash(identity[0]) && name(identity[1])
-      && worksheetDraftId({report_sha256: identity[0], case_id: identity[1]}) === id;
+      && 'evidence:' + JSON.stringify(identity) === id;
   } catch {
     return false;
   }
@@ -108,20 +128,22 @@ export function mergeWorksheetArchive(notes, archive, origin) {
   }
   const evidence = archive.draft_selected_evidence;
   const id = worksheetDraftId(evidence);
-  const otherDrafts = backup ? archive.other_drafts : {};
-  if ((!backup && 'other_drafts' in archive) || !object(otherDrafts) || Object.keys(otherDrafts).length > 9999) fail();
+  const backupDrafts = backup ? archive.other_drafts : {};
+  if ((!backup && 'other_drafts' in archive) || !object(backupDrafts) || Object.keys(backupDrafts).length > 9999) fail();
+  const otherDrafts = indexWorksheetDrafts(backupDrafts);
   for (const [key, draft] of Object.entries(otherDrafts)) {
-    if (key === id || !validDraftId(key)) fail();
+    if (key === id) fail();
     validateText(draft);
     if (draft.phase !== '' && !phases.has(draft.phase)) fail();
     if (draft.evidence !== null) {
       validateEvidence(draft.evidence);
       if (worksheetDraftId(draft.evidence) !== key || (draft.evidence.phase || '') !== draft.phase) fail();
-    }
+    } else if (!validUnboundDraftId(key)) fail();
   }
 
   // Prepare the entire replacement before the caller performs one atomic localStorage write.
   const next = clone(notes);
+  next.drafts = indexWorksheetDrafts(next.drafts);
   next.records = [...new Map(next.records.map(record => [stable(record), record])).values()];
   const known = new Set(next.records.map(stable));
   let addedRecords = 0, duplicates = 0;

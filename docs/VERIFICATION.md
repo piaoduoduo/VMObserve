@@ -1,6 +1,6 @@
 # 实际验证记录
 
-## 2026-12-18 完整可见浏览器统一回归（`complete: true`）
+## 2026-12-18 交付索引整理后的浏览器回归（`959c7f8`）
 
 在 Windows 11 图形桌面（Python 3.11.8、Node v24.18.0、Microsoft Edge）对已推送的干净基线 `959c7f8d74b7865d49d3abf3d4cbad1050a82e53`（`git_status_before: ""`，含 `df063f6` 收口修复与 `959c7f8` 参赛材料顶层索引及历史草稿清理）运行完整统一回归 `python -B tests/run_regression.py`（不带 `--skip-browser`），结果全部通过（`status: "passed"`、`complete: true`、`source_files_unchanged_during_run: true`，退出码 `0`）：
 
@@ -13,6 +13,12 @@
 | `downloaded_worksheet` | 真实下载的课程笔记 JSON 通过 `work/verify_submission.py --worksheet` 离线校验（退出码 `0`） |
 
 本机完整收据、源码 SHA256 清单、命令日志、浏览器截图与下载副本保存于 `output/regression/20261218T110519.044848Z/`（未入 Git）。边界说明：本轮回归为全链路软件与可见浏览器复验（`new_linux_sampling: false`、`independent_learner_trial: false`），其中浏览器取消/恢复检查使用明确模拟接口，不代替新的 Linux 实采或独立学生试用；仅补充本验证文档不改变受验代码。
+
+## 2026-12-18 录制前主线回归（`df063f6`）
+
+在独立、干净的 `df063f6` 检出上运行 `python -B tests/run_regression.py --output output/regression/pre-record-1218`，得到 [complete 为 true 的摘要](evidence/recording-20261218.json)。152 项 Python、118 项 Node、10 组 Edge 浏览器检查及随仓实测和下载笔记复核通过。此前 12 月 16 日跳过的浏览器阶段已补齐。采集忙碌使用模拟响应，实测回放与真实学生试用分开统计。
+
+同一提交另从 Git 导出到独立录制目录。Edge 演练包括依次选 p2、p3，选中 32768 号页并在下一步检查预测，读取大页对照、父子页帧及 C 编程实战入口。未在录制演练中启动学生代码。
 
 ## 2026-12-16 冻结前收口复核与边缘修复
 

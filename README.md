@@ -78,23 +78,23 @@ python3 work/run_all.py --suite sequence
 
 [对照当期指导书、课程目标和报告要求](docs/COURSE_ALIGNMENT.md) · [回放原版 512 MiB 的五个暂停点](http://127.0.0.1:8765/lesson#original-demand)。
 
-当前本地版本 **0.8.3**。[公开仓库](https://github.com/piaoduoduo/VMObserve) · [参赛承诺](docs/COMPETITION_COMMITMENTS.md) · [往届作品对照](docs/NATIONAL_REFERENCE_STUDY_20261116.md)。
+软件版本 **0.8.3**。[公开仓库](https://github.com/piaoduoduo/VMObserve) · [参赛承诺](docs/COMPETITION_COMMITMENTS.md) · [往届作品对照](docs/NATIONAL_REFERENCE_STUDY_20261116.md)。
 
 ## 参赛材料
 
-- **演示视频（百度网盘）**：待录制，发布后在这里填写分享链接。
+**演示视频**　录制后在这里补充百度网盘链接。
 
-以下按区域赛功能挑战第 5 题「课程实践案例」的评审材料要求提供一键直达索引：
+从[参赛技术报告](docs/FOCUS_TECHNICAL_REPORT.md)开始，按下面的入口核对实验、实现和测试结果。
 
-| 评审交付项 | 核心入口（点击直达） | 说明 |
-| --- | --- | --- |
-| **技术与设计文档** | [参赛技术说明](docs/FOCUS_TECHNICAL_REPORT.md) · [系统架构与实现](docs/ARCHITECTURE.md) · [结果数据格式](docs/RESULT_SCHEMA.md) · [采集取消与异常恢复](docs/COLLECTION_LIFECYCLE.md) | 覆盖 3.2/3.3、COW/THP、网页隔离 C 实战、数据口径与进程清理设计 |
-| **功能与测试分析** | [实际验证与回归记录](docs/VERIFICATION.md) · [统一回归验收说明](docs/REGRESSION.md) · [3.2/3.3 参赛基线](docs/FOCUS_BASELINE.md) · [异机复现最终报告](docs/CROSS_MACHINE_REPRODUCTION_20261202.md) · [模拟评委复评](docs/COMPETITION_JUDGE.md) | 含十份随仓实测、152 项 Python + 118 项 Node 回归、异机验收及离线复核入口 |
-| **教学与课程材料** | [课程目标与指导书对照](docs/COURSE_ALIGNMENT.md) · [学习流程与笔记核验](docs/LEARNING_WORKFLOW.md) · [学生 C 实战任务单](work/lessons/demand/WORKSHEET.md) · [主线实验与试用任务单](docs/FOCUS_TRIAL.md) | 对应华科 OS 实验指导书，提供预测、实测对照、笔记备份与教师首答复核 |
-| **同类作品对比** | [往届全国优秀作品对读](docs/NATIONAL_REFERENCE_STUDY_20261116.md) · [区域课程实践作品对照](docs/REGIONAL_COURSE_COMPARISON.md) | 基于固定提交源码与公开资料的客观对照，区分参考方法与原创实现 |
-| **问题解决与开发过程** | [阶段开发与交接记录](docs/HANDOFF.md) · [页表观测方案与实测](docs/PAGEMAP_PTE_PLAN.md) · [工作流程复核（2026-11-20）](docs/WORKFLOW_REVIEW_20261120.md) | 保留完整迭代轨迹、失败排障记录与证据边界 |
-| **AI 工具使用说明** | [AI 使用记录（持续更新）](docs/AI_USAGE.md) | 如实披露工具、用途、人工设计/审查边界与历次实测范围 |
-| **队员贡献与开源合规** | [队员说明与提交对应](docs/TEAM_README.md) · [协作分工](docs/COLLABORATION.md) · [参赛承诺与准则](docs/COMPETITION_COMMITMENTS.md) · [LICENSE](LICENSE) · [NOTICE](NOTICE) · [来源对照](docs/SOURCES.md) | 可通过 `git shortlog -sn main` 核对三名队员原始提交与许可范围 |
+| 要了解的内容 | 可直接查看的材料 |
+| --- | --- |
+| 课程任务和特色 | [课程目标](docs/COURSE_ALIGNMENT.md) · [3.2 与 3.3 原课例](docs/FOCUS_BASELINE.md) · [学习步骤](docs/LEARNING_WORKFLOW.md) · [C 实战任务单](work/lessons/demand/WORKSHEET.md) |
+| 设计与实现 | [系统架构](docs/ARCHITECTURE.md) · [页表观测](docs/PAGEMAP_PTE_PLAN.md) · [数据格式](docs/RESULT_SCHEMA.md) · [取消采集与异常恢复](docs/COLLECTION_LIFECYCLE.md) |
+| 实验结果与复现 | [测试与复验记录](docs/VERIFICATION.md) · [完整回归方法](docs/REGRESSION.md) · [跨环境实测](docs/evidence/vm-reproduction-20261212.json) · [异机复现](docs/CROSS_MACHINE_REPRODUCTION_20261202.md) |
+| 同类方案比较 | [技术报告里的对照表](docs/FOCUS_TECHNICAL_REPORT.md#12-月-18-日录制版与同类方案对照) · [全国作品与源代码](docs/NATIONAL_REFERENCE_STUDY_20261116.md) · [区域赛作品](docs/REGIONAL_COURSE_COMPARISON.md) |
+| 教学反馈与改进 | [课堂试用单与反馈](docs/FOCUS_TRIAL.md) · [开发过程与问题处理](docs/HANDOFF.md) |
+| 人员与工具 | [三名队员的历史贡献](docs/TEAM_README.md) · [AI 使用说明](docs/AI_USAGE.md) · [协作与复核](docs/COLLABORATION.md) |
+| 来源与许可 | [参赛承诺](docs/COMPETITION_COMMITMENTS.md) · [代码许可](LICENSE) · [授权说明](NOTICE) · [课程文件与参考资料](docs/SOURCES.md) |
 
 ## 许可证
 

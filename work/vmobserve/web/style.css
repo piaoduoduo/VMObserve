@@ -989,7 +989,7 @@ pre {
 .design-command pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .design-command button, .design-output button { margin-top: 10px; }
 .design-output strong { color: var(--accent-hover); }
-.lesson-page #job:empty, .lesson-page #error:empty { display: none; }
+.lesson-page #job:empty, .lesson-page #error:empty, .lesson-page [data-live-trace]:empty { display: none; }
 .process-events .table-wrap th { white-space: nowrap; }
 .process-events td:first-child { min-width: 7em; }
 @media (min-width: 1021px) and (max-width: 1280px) {

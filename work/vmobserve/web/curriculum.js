@@ -60,6 +60,23 @@ function courseGroup(id, topic) {
 
 export function directory(active) {
   const rail = $('.course-rail');
+  // Keep the check session separate from learner storage across full-page navigation.
+  const checking = new URLSearchParams(globalThis.location?.search).get('verification') === '1';
+  function destination(path) {
+    if (!checking) return path;
+    const url = new URL(path, location.href);
+    if (url.origin !== location.origin || !/^\/(?:labs\/[^/]+|lesson|practice-review)?$/.test(url.pathname)) return path;
+    url.searchParams.set('verification', '1');
+    return url.href;
+  }
+  if (checking) {
+    const retainMode = event => {
+      const link = event.target.closest('a[href]:not([download])');
+      if (link) link.href = destination(link.href);
+    };
+    rail.ownerDocument?.addEventListener('click', retainMode, true);
+    rail.ownerDocument?.addEventListener('auxclick', retainMode, true);
+  }
   rail.insertAdjacentHTML('afterbegin', `<a class="rail-brand" href="/">
       <svg aria-hidden="true" viewBox="0 0 32 32"><g fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="11" height="11" rx="2"/><rect x="18" y="3" width="11" height="11" rx="2"/><rect x="3" y="18" width="11" height="11" rx="2"/><rect x="18" y="18" width="11" height="11" rx="2"/></g></svg>
       <div>
@@ -172,10 +189,10 @@ export function directory(active) {
   select.onchange = () => {
     rememberDirectoryState();
     setMenu(false);
-    if (select.value === 'evidence') { location.assign('/#topic=evidence'); return; }
-    if (select.value === 'lesson') { location.assign('/lesson'); return; }
-    if (select.value) location.assign(replayPaths[select.value] || extensions.find(item => item.topic === select.value)?.href || '/labs/' + select.value);
-    else location.assign('/');
+    const path = {evidence:'/#topic=evidence', lesson:'/lesson', ...replayPaths}[select.value]
+      || extensions.find(item => item.topic === select.value)?.href
+      || (select.value ? '/labs/' + select.value : '/');
+    location.assign(destination(path));
   };
   markLab(active);
 }

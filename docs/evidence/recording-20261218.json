@@ -1,0 +1,39 @@
+{
+  "status": "passed",
+  "complete": true,
+  "git_head": "df063f6e27716b0c1fe9d27af5a172ed547c19fe",
+  "git_status_before": "",
+  "started_at": "2026-12-18T04:11:54.500402+00:00",
+  "finished_at": "2026-12-18T04:13:35.960142+00:00",
+  "python": "Python 3.12.10",
+  "node": "v24.19.0",
+  "suites": {
+    "python": "passed",
+    "node": "passed",
+    "bundled": "passed",
+    "browser": "passed"
+  },
+  "browser": {
+    "featured_pagemap_links": "passed",
+    "synthetic_rerun_busy": "passed",
+    "sequence_source_controls": "passed",
+    "demand_tracker_preserves_notes": "passed",
+    "record_switching_and_restore": "passed",
+    "replay_exports": "passed",
+    "cow_thp_sources": "passed",
+    "worksheet_save_download": "passed",
+    "worksheet_import_round_trip": "passed",
+    "collection_cancel_recovery": "passed"
+  },
+  "python_passed": 152,
+  "node_passed": 118,
+  "new_linux_sampling": false,
+  "independent_learner_trial": false,
+  "sha256": {
+    "RESULT.json": "48d8d48184de8edbcdac861b702116db7b2c6f2f32b96ebafe92184e28838d60",
+    "SOURCE_SHA256.json": "19b8563d7ecc2e0b83e3ff9b0f684b7ac2a10bc693b4787f4913a37180f7346c",
+    "browser/RESULT.json": "2d2a185d6ecb7c6727243f8f57ce0b3837c1a21674340fd69e2f0d7b6337adbc",
+    "python.stderr.log": "29b62d79c6960b95a3225075e49fd3471de3e2f9a41a8aead930e8afed928762",
+    "node.stdout.log": "eb295bd6e85fd22294e4c2e02e448f8997853dc9fbeee7970471ec32d04887ac"
+  }
+}

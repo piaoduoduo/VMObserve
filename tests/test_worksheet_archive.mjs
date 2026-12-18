@@ -36,6 +36,29 @@ test('worksheet checks the sampled address and both readings against the origina
   assert.throws(() => check(page), /页号、地址或读数/);
 });
 
+test('two sampled pages keep independent drafts across imports, including old case-only keys', () => {
+  const sample = i => ({...evidence, case_id:'demand512-1', course_code:null, tracked_page:{
+    page_index:i, vaddr:i===1?'a000':'c000', present:true, swapped:false, expected_written:i===1}});
+  const first = sample(1), second = sample(32768);
+  const one = worksheetDraftId(first), other = worksheetDraftId(second);
+  assert.notEqual(one, other);
+  const local = empty();
+  local.drafts[other] = {...text, phase:second.phase, prediction:'B 段', evidence:second};
+  const file = {...archive(), draft_selected_evidence:first};
+  const merged = mergeWorksheetArchive(local, file, 'learner_notes');
+  assert.deepEqual(merged.restoredDrafts, [one]);
+  assert.equal(merged.notes.drafts[other].prediction, 'B 段');
+  const backup = {...file, schema_version:worksheetBackupSchema, other_drafts:worksheetBackupDrafts(merged.notes.drafts, one)};
+  assert.deepEqual(Object.keys(backup.other_drafts), [other]);
+  const restored = mergeWorksheetArchive(empty(), backup, 'learner_notes');
+  assert.equal(restored.notes.drafts[other].prediction, 'B 段');
+  const oldKey = worksheetDraftId({...second, tracked_page:undefined});
+  backup.other_drafts = {[oldKey]:local.drafts[other]};
+  assert.equal(mergeWorksheetArchive(empty(), backup, 'learner_notes').notes.drafts[other].prediction, 'B 段');
+  backup.other_drafts = {[other]:{...local.drafts[other], evidence:first}};
+  assert.throws(() => mergeWorksheetArchive(empty(), backup, 'learner_notes'));
+});
+
 test('existing v1 course exports restore their own case and phase, without modifying the input', () => {
   const local = empty(), file = archive();
   const result = mergeWorksheetArchive(local, file, 'learner_notes');
