@@ -91,7 +91,7 @@ python3 work/run_all.py --suite sequence
 | 课程任务和特色 | [课程目标](docs/COURSE_ALIGNMENT.md) · [3.2 与 3.3 原课例](docs/FOCUS_BASELINE.md) · [学习步骤](docs/LEARNING_WORKFLOW.md) · [C 实战任务单](work/lessons/demand/WORKSHEET.md) |
 | 设计与实现 | [系统架构](docs/ARCHITECTURE.md) · [页表观测](docs/PAGEMAP_PTE_PLAN.md) · [数据格式](docs/RESULT_SCHEMA.md) · [取消采集与异常恢复](docs/COLLECTION_LIFECYCLE.md) |
 | 实验结果与复现 | [测试与复验记录](docs/VERIFICATION.md) · [完整回归方法](docs/REGRESSION.md) · [跨环境实测](docs/evidence/vm-reproduction-20261212.json) · [异机复现](docs/CROSS_MACHINE_REPRODUCTION_20261202.md) |
-| 同类方案比较 | [技术报告里的对照表](docs/FOCUS_TECHNICAL_REPORT.md#12-月-18-日录制版与同类方案对照) · [全国作品与源代码](docs/NATIONAL_REFERENCE_STUDY_20261116.md) · [区域赛作品](docs/REGIONAL_COURSE_COMPARISON.md) |
+| 同类方案比较 | [技术报告里的对照表](docs/FOCUS_TECHNICAL_REPORT.md#同类方案对照) · [全国作品与源代码](docs/NATIONAL_REFERENCE_STUDY_20261116.md) · [区域赛作品](docs/REGIONAL_COURSE_COMPARISON.md) |
 | 教学反馈与改进 | [课堂试用单与反馈](docs/FOCUS_TRIAL.md) · [开发过程与问题处理](docs/HANDOFF.md) |
 | 人员与工具 | [三名队员的历史贡献](docs/TEAM_README.md) · [AI 使用说明](docs/AI_USAGE.md) · [协作与复核](docs/COLLABORATION.md) |
 | 来源与许可 | [参赛承诺](docs/COMPETITION_COMMITMENTS.md) · [代码许可](LICENSE) · [授权说明](NOTICE) · [课程文件与参考资料](docs/SOURCES.md) |

@@ -1,5 +1,11 @@
 # 实际验证记录
 
+## 2026-12-18 录屏修订版与网页判题
+
+`296b512` 的干净检出通过 152 项 Python、119 项 Node 和 10 组 Edge 检查。检查包含 3.2 对照弹窗的真实边界，3.3 整组笔记、逐页草稿和旧备份，以及空代码提交后重新选择已有判题记录。两份学生程序报告和网页下载的笔记都通过离线复核。
+
+另在 WSL2 实际执行了同一 C 循环的两种写入步长。16 MiB 组每页写入时映射 RSS 为 16 MiB，每四页写入时为 4 MiB。未完成的模板触发首次写入提示，缺少分号的程序返回编译失败。另一次运行在启动期间取消，任务日志记录清理完成。这些操作由开发工具执行。[实测数据摘要](evidence/stride-20261218.json) · [教学分析](FOCUS_TECHNICAL_REPORT.md)
+
 ## 2026-12-18 交付索引整理后的浏览器回归（`959c7f8`）
 
 在 Windows 11 图形桌面（Python 3.11.8、Node v24.18.0、Microsoft Edge）对已推送的干净基线 `959c7f8d74b7865d49d3abf3d4cbad1050a82e53`（`git_status_before: ""`，含 `df063f6` 收口修复与 `959c7f8` 参赛材料顶层索引及历史草稿清理）运行完整统一回归 `python -B tests/run_regression.py`（不带 `--skip-browser`），结果全部通过（`status: "passed"`、`complete: true`、`source_files_unchanged_during_run: true`，退出码 `0`）：

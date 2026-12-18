@@ -59,7 +59,7 @@ PowerShell/openEuler：`.\work\vm.ps1 retest --suite group4 --group4-task 4.1 --
 
 独立演示：`bash work/course-labs/group4/demo.sh 4.1`，可换4.2/4.3/4.4/all。不依赖make或网页。
 
-[11月18日速查单](ACCEPTANCE_20261118.md)按基础工具、第3组、4.1、4.2优先安排。前序基础预检实际运行了环境/权限、原hello.c、strace与原zero.c，在两环境观察到SIGFPE；未把1.3 Git完整流程、2.3容器或普通用户操作标为完成。
+[11月18日速查单](https://github.com/piaoduoduo/VMObserve/blob/df063f6e27716b0c1fe9d27af5a172ed547c19fe/docs/ACCEPTANCE_20261118.md)按基础工具、第3组、4.1、4.2优先安排。前序基础预检实际运行了环境/权限、原hello.c、strace与原zero.c，在两环境观察到SIGFPE；未把1.3 Git完整流程、2.3容器或普通用户操作标为完成。
 
 ## 来源
 

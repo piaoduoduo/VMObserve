@@ -1,3 +1,5 @@
+/* 华中科技大学操作系统课程《应用层实验－学生版》 · lab4/lab4_1
+ * 依据课程骨架改编，用于进程创建、替换和回收。本项目已获使用和公开再分发授权，原权利归属见 NOTICE。 */
 #define _GNU_SOURCE
 #include "../lab_common.h"
 static int private_value=7;

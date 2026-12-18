@@ -18,8 +18,9 @@ VMObserve · 重点任务可视化实验台
 
 course-labs/group4 中的 fork_exec_wait.c、pthread_test.c、user_thread_test.c、
 pipe_communication.c 和 thread_communication.c 由队伍在课程骨架上改编。
-上述原件和改编中沿用的课程内容保留原权利归属，公开再分发授权待课程组确认。
+上述原件和改编中沿用的课程内容保留原权利归属。队伍已获授权在本项目中
+使用、展示和公开再分发这些课程内容。
 队伍独立编写的代码适用木兰宽松许可证第 2 版。
 
-实验记录中的源码副本沿用对应源文件的许可。课件、赛会文件及引用的图文
-按各自来源的授权使用。课程包原始路径与改编记录见仓库 docs/SOURCES.md。
+历史实验记录中的源码副本沿用对应源文件的许可，来源见 docs/SOURCES.md。
+课件、赛会文件及引用的图文按各自来源的授权使用。

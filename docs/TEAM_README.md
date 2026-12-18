@@ -1,118 +1,33 @@
-# 队友从这里开始
+# 怎么分都队 · 三名成员的历史贡献
 
-本页用于同步选题、代码和文档分工。更新于 2026-11-28。
+2026 年操作系统设计赛中西部与华南区域赛 · 功能挑战第 5 题「课程实践案例」
 
-## 这轮谁改哪一块
+整理于 2026 年 12 月 19 日，覆盖公开主线和录制版的合并记录。
 
-岑栋海的课程改动已合入主线。丁俊文的环境自检代码在 `91e8ff9` 手工合入，当时只记录了主线父节点。本次保留冻结版文件，再用双父合并接回其原始提交 `fe52ac8`。在仓库运行 `git shortlog -sn origin/main` 可核对三人的作者记录。
-
-11 月 28 日核对时，GitHub 将这条提交的 Git 作者列为 FoggyCry，账号关联为空。丁俊文可用 `git show -s --format=%ae fe52ac8` 查看原提交邮箱，再到自己账号的邮箱设置中关联。如果改用跨机复现 PR，请用本人已关联的邮箱提交实测环境和结果。[GitHub 贡献图说明](https://docs.github.com/en/repositories/viewing-activity-and-data-for-your-repository/viewing-a-projects-contributors)
-
-| 成员 | Git 上能对到的工作 | 建议这轮负责的文档和小任务 |
+| 成员 | 主要工作 | 可以直接核对的结果 |
 | --- | --- | --- |
-| 岑栋海（haaland0325） | 3.2 地址与 RSS 自测、3.3 大页对照和学习笔记。晚间分支又加入首次作答记录与进程禁用大页的对照。 | [实验数据](FOCUS_BASELINE.md)和[学生试用单](FOCUS_TRIAL.md)。可以先请一位没用过实验台的同学做一道题，记下他的依据，以及哪里需要提示。 |
-| 丁俊文（FoggyCry） | [环境自检提交](https://github.com/piaoduoduo/VMObserve/commit/fe52ac87c187be6cab26e24a8815027e603c9971)已进主线，代码在 [doctor 模块](../work/vmobserve/doctor/)。 | [环境自检与复现](ENVIRONMENT_DOCTOR.md)。有空时从自己电脑的新目录按 README 启动一次，记下版本、命令和能否打开 3.2。先做内置样例回放即可。 |
-| 队长（piaoduoduo） | 主线集成、3.2 报告取数修复、3.3 笔记回跳修复。 | [技术总报告](FOCUS_TECHNICAL_REPORT.md)和[整体验证记录](VERIFICATION.md)。汇总前两块内容，维护共用后端与导出接口，处理分支重叠的文件。 |
+| 曲威旭（队长） | 选定教学问题，统筹内存观测、诊断、跨环境验证和版本整合 | [页表观测](PAGEMAP_PTE_PLAN.md) · [技术报告](FOCUS_TECHNICAL_REPORT.md) |
+| 岑栋海 | 把实验回放做成可预测、可对照、可提交代码的练习 | [原文练习与复核](../work/vmobserve/web/practice-review.js) · [网页判题](../work/vmobserve/student_sandbox.py) |
+| 丁俊文 | 解决安装自检、跨机复现、任务中断、笔记恢复和课程导航问题 | [环境自检](ENVIRONMENT_DOCTOR.md) · [异机复现](CROSS_MACHINE_REPRODUCTION_20261202.md) · [统一回归](REGRESSION.md) |
 
-比赛代码已冻结。队友可以从最新 `main` 独立复现，把检出的提交、命令和结果补进参赛材料。
+## 曲威旭
 
-已有[模拟评委量表](COMPETITION_JUDGE.md)，覆盖功能、特色、教学和文档，并已同步最新复评记录与扣分依据。下一轮可以沿用这张表，在合并后的同一版本上复评。
+- **选题与教学设计。** 从华科操作系统课内实验中选出连续三次 `malloc` 和按需调页，保留写时复制、透明大页作为拓展。提出按真实程序顺序拆步，每一步都回答“程序做了什么、Linux 怎么处理、测到了什么”。推动页面默认展示一份实测，把换记录和重跑收进次级入口。见 [354b3cf](https://github.com/piaoduoduo/VMObserve/commit/354b3cf4eb6356bab3f8bffd865a128c4b41bae1) 和 [6621f04](https://github.com/piaoduoduo/VMObserve/commit/6621f04dd64bda073de563d7029b913d3b7cad18)。
+- **采样和解释。** 组织接入 `/proc/self/pagemap`。在 [3.3 探针](../work/proj5-course/group3_demand.c)中跟踪同一虚拟页，在写时复制实验中对照父子页帧。权限不足时仍可读 Present，受限的物理页帧号留空。合入探针、后端校验、诊断与页面，选入可复核的 openEuler 实测。见 [a240ea1](https://github.com/piaoduoduo/VMObserve/commit/a240ea1b39ab6c1629924ea91c764a0742811a49) 和 [376ec5d](https://github.com/piaoduoduo/VMObserve/commit/376ec5d88872352ebbb058af4d474521d5083983)。
+- **整合与复验。** 合并两位队友的工作，修正 3.2 导出读数和 3.3 笔记回跳。根据试讲意见精简页面，组织在 openEuler 和 WSL2 复跑相同实验。见 [91e8ff9](https://github.com/piaoduoduo/VMObserve/commit/91e8ff9f72463af9256198c9edf90237a6ac263e)、[7732437](https://github.com/piaoduoduo/VMObserve/commit/7732437fa8d3dd2e32892ce2faffda0cb71c9ebf)、[5654f07](https://github.com/piaoduoduo/VMObserve/commit/5654f07c6afc8601360b2b6657671ef0100b7aac) 和[跨环境记录](evidence/vm-reproduction-20261212.json)。录制分支 `296b512` 又分开了整组与逐页草稿，纠正了判题失败后的记录选择和 `mmap` 标注。
 
-## 我们参加什么
+## 岑栋海
 
-- 队名：**怎么分都队**。
-- 比赛：[2026 年操作系统设计赛中西部与华南区域赛](https://os.educg.net/#/index?TYPE=26OS_ZXHNF)。
-- 赛道：**OS 功能挑战**；主选[第 5 题“课程实践案例”](https://os.educg.net/#/sList?TYPE=26OS_ZXHNF)。
-- 项目名为 **VMObserve · 重点任务可视化实验台**。主案例用华科 OS 课内的两项实验解释虚拟内存的申请和写入。
-- 当前提交目标日期：2026-12-27。官方技术讨论 QQ 群：**1043068079**（来源为已核对的比赛技术方案；这是官方讨论群）。
-- 代码及更新入口：[piaoduoduo/VMObserve](https://github.com/piaoduoduo/VMObserve)。
+- **从读数到判断。** 增加实验笔记、阶段对照和学习记录导出。学生先找出 p2、p3 所在的区间，再判断该段的 RSS 要加几次。3.3 可以逐轮对比同一写入阶段，下载配对数据。见 [8440cd6](https://github.com/piaoduoduo/VMObserve/commit/8440cd6d25d0ac33cddcb504d42fc29d9db46f0e)、[054d8c4](https://github.com/piaoduoduo/VMObserve/commit/054d8c48bc53a70f9a6226b1732f0a0df49dae67) 和 [bcadb93](https://github.com/piaoduoduo/VMObserve/commit/bcadb93255039f023702f39e7ce54daca327636b)。
+- **从预测到复核。** 加入首次作答、教师复核、进程级大页禁用对照。把预测绑定到所选虚拟页，给写时复制和大页实验增加预测反馈。归档 [VM-01 反馈](trial-feedback/2026-11-30_VM-01_试用反馈原件.txt)，同日将翻步按钮固定在页面底部。见 [0afb2a8](https://github.com/piaoduoduo/VMObserve/commit/0afb2a8eb24c11bd9b6879314a470b2a665974e3)、[4e44c8b](https://github.com/piaoduoduo/VMObserve/commit/4e44c8ba724c946d051b09b16c4b6b69324e4067)、[52d15aa](https://github.com/piaoduoduo/VMObserve/commit/52d15aac481eb1031655ae382834bc1990c9e3e9)、[9c37787](https://github.com/piaoduoduo/VMObserve/commit/9c3778759918eed894b9a86da0f878ee9e3de696)、[4e58465](https://github.com/piaoduoduo/VMObserve/commit/4e584655e55579abaf500a6c3485b8fa99a8e75f) 和 [05e80e1](https://github.com/piaoduoduo/VMObserve/commit/05e80e1f92515fc1786bf33be24af1f1557ae89f)。
+- **从示例到学生程序。** 实现分阶段检查、网页内隔离运行和写入步长实验。学生可以比较每页写一次和每四页写一次的页表、RSS 与次缺页。整理交付索引和可见浏览器回归记录。见 [8a3e369](https://github.com/piaoduoduo/VMObserve/commit/8a3e369c8c33dd4bf2fae170c463efc692f942a1)、[e8c68a6](https://github.com/piaoduoduo/VMObserve/commit/e8c68a6c252b08eab3372e18726c1fe1726a0bd3)、[13f82ff](https://github.com/piaoduoduo/VMObserve/commit/13f82ff3ba9cf3d6684d5ca35e36a1fb01dacdac)、[959c7f8](https://github.com/piaoduoduo/VMObserve/commit/959c7f8d74b7865d49d3abf3d4cbad1050a82e53) 和 [bd7fbff](https://github.com/piaoduoduo/VMObserve/commit/bd7fbffd1158a6efbdf3d76ac93d063da40625d8)。
 
-第 4 题多智能体协作、第 6 题 xv6 功能扩展仍是研究备选，当前开发集中在第 5 题。
+## 丁俊文
 
-## 目前已经做到哪里
+- **1.环境与复现。** 开发[独立自检工具](../work/vmobserve/doctor/)，把环境依赖和启动条件分开检查。整理冻结版本在两套环境中的采集、判题和网页下载验收，保留运行编号与归档哈希。见 [fe52ac8](https://github.com/piaoduoduo/VMObserve/commit/fe52ac87c187be6cab26e24a8815027e603c9971)、[ab86319](https://github.com/piaoduoduo/VMObserve/commit/ab86319af2b710bc9a369f331b7845456b87dac3) 和[异机复现摘要](evidence/cross-machine-20261202.json)。
+- 2.**测试与故障恢复。** 把 Python、Node、浏览器、下载文件复核放进[同一条回归命令](../tests/run_regression.py)。完善取消采集后的进程清理和异常恢复，让页面准确显示任务状态。见 [f1eee0a](https://github.com/piaoduoduo/VMObserve/commit/f1eee0a5efccd889053b0ab6e9c2e4a47e2b894d)、[60db119](https://github.com/piaoduoduo/VMObserve/commit/60db119112e7e2446904034029d7da075d9ac81e) 和[任务恢复设计](COLLECTION_LIFECYCLE.md)。
+- 3.**学习连续性。** 实现课程笔记导入与恢复，按原报告和案例找回记录。统一目录、前后实验跳转和高亮，改善 3.3 课内练习链接及操作入口。见 [1433d22](https://github.com/piaoduoduo/VMObserve/commit/1433d22d70d0d6676ec892f438feceecef034424)、[6dd9f18](https://github.com/piaoduoduo/VMObserve/commit/6dd9f18be62a1382371036ce6a40eb33dca40132) 和 [30fe0a0](https://github.com/piaoduoduo/VMObserve/commit/30fe0a0d932777427c63c9467cddfbd77ad3ac94)。
 
-首页介绍实验台的用法。从侧栏选 3.2 看三次 malloc，再选 3.3 看 512 MiB 内存从申请到释放的六次采样。点圆形步骤可以跳到任一阶段，复制链接可以让队友打开同一步。全部 24 项课程实验收在侧栏「原始证据」下方的「完整课程目录」。
+以 3.3 为例。曲威旭确定要对照同一页的两件事，页面是否驻留、循环是否已经写到。岑栋海把这个问题做成选页预测，并让记录能追到页表和代码。丁俊文补上笔记恢复、导航和整套回归。最终整合时，团队又验证了来回切换页号 1 和 32768、导入旧备份、返回原步骤的过程。
 
-- 内存主线：程序地址与映射、连续三次 malloc 与系统调用、按需调页、fork 写时复制、透明大页对照。
-- 课程配套：静态/动态链接、栈增长/溢出，以及第 4 组进程、线程、管道、互斥与同步实验。
-- 工具：C 实验程序、Python 采集与校验、本地交互网页、历史回放及 HTML/JSON/CSV 导出。
-- 验证记录：连续 malloc 在 WSL/openEuler 各 3 次通过，第 4 组各 42 次通过；v0.7.1 的 63 项自动检查通过。运行记录与测试来源见[验证记录](VERIFICATION.md)。
-
-实际学习者试用、个人机制解释、教师验收与正式参赛报告仍需完成。QEMU 软件模拟的记录用于机制和功能验证。
-
-## 先查看，不必配置虚拟机
-
-直接在 GitHub 阅读[项目说明](../README.md)、[课程阅读指南](COURSE.md)、[连续 malloc 任务单](../work/lessons/sequence/WORKSHEET.md)。源码在 `work/`，网页源码在 `work/vmobserve/web/`，测试在 `tests/`。
-
-想在自己电脑查看交互页面，先安装 Python 3.10+ 和 Git。在 PowerShell、终端中依次运行：
-
-```sh
-git clone https://github.com/piaoduoduo/VMObserve.git
-cd VMObserve
-python work/launch.py --executor local
-```
-
-打开 [3.2 连续三次 malloc](http://127.0.0.1:8765/labs/3.2)，从回放里找出三次申请的差别。看历史记录可以离线完成，点采集按钮后才会启动新实验。[十分钟试用单](V071_CLASSROOM.md#首次独立试用)可用于记录实际体验。
-
-如果首页仍是旧版「程序地址与映射」，先核对拿到的版本；v0.7.0 只有旧版基础和大页夹具，不能直接回放这份新样例。
-
-`127.0.0.1` 指自己的电脑。仓库提供网页源码及本地运行方式，没有托管一个公共在线实验服务。只查看旧记录不需要 Linux；Windows 上直接点击真实运行会提示环境不支持。
-
-## 在自己的 Linux 上运行新实验
-
-需要 Python 3.10+、GCC；连续 malloc 还需要 strace。完整第 3 组还使用 file、ldd、readelf 与静态 libc 开发文件。依赖说明见[运行说明](../work/RUNNER.md)。
-
-```sh
-python3 work/run_all.py --suite sequence
-python3 work/launch.py --executor local
-```
-
-随后刷新网页，查看新记录。也可使用 `--suite layout`、`--suite course`，或 `--suite group4 --group4-task 4.1 --timeout 120`。每轮数据独立保存。
-
-仓库里的 `work/vm.ps1` 和 openEuler 脚本供原开发机复用既有虚拟机。仓库没有附带镜像、SSH 密钥或报名资料；新电脑先用自己的 Linux 环境运行即可。
-
-## 怎样更新代码和文档
-
-任何人都可以查看和下载；直接写入需要收到并接受协作邀请。尚未接受邀请的队友，注册账号后可以先通过 Fork 提交改动：
-
-1. 打开仓库，点击 **Fork**，复制到自己的 GitHub 账号。
-2. 克隆自己的 Fork。下面的 `<你的用户名>` 需要替换为实际用户名：
-
-```sh
-git clone https://github.com/<你的用户名>/VMObserve.git
-cd VMObserve
-git remote add upstream https://github.com/piaoduoduo/VMObserve.git
-git switch -c feat/说明这次改动
-```
-
-3. 修改后查看差异，只提交本次相关文件。例如只改任务说明：
-
-```sh
-git diff
-git add docs/TEAM_README.md
-git commit -m "完善队友使用说明"
-git push -u origin HEAD
-```
-
-4. 回到自己的 GitHub Fork，点击 **Compare & pull request**，目标选择 `piaoduoduo/VMObserve` 的 `main`。写清改了什么、怎么验证，由项目仓库审阅合并。
-
-之后开始一项新改动前，保持工作区已提交或无改动，再同步最新主线：
-
-```sh
-git fetch upstream
-git switch main
-git merge --ff-only upstream/main
-git push origin main
-git switch -c feat/下一项改动
-```
-
-把 GitHub 用户名发给队长，收到邀请后登录该账号打开[仓库邀请页](https://github.com/piaoduoduo/VMObserve/invitations)并接受。之后可以直接克隆项目仓库，在自己的分支推送，再向 `main` 发 Pull Request，无需 Fork。邀请尚未接受时，直接推送可能提示没有权限。
-
-## 提交时保留哪些信息
-
-- 代码改动：运行 `python -m unittest discover -s tests -v`，写明测试结果；涉及 Linux 行为时再记录实际运行环境和新实验 ID。
-- 文档改动：核对来源与实现，不把历史回放、合成测试或建议安排写成自己完成的实验。
-- 新问题：在 [Issues](https://github.com/piaoduoduo/VMObserve/issues) 写复现步骤、环境和错误；不要贴账号凭据、证件、联系方式或报名文件。
-- 原始实验记录、私钥、虚拟机镜像和临时截图保留本地，按现有忽略规则处理。不要覆盖已有实验目录。
-
-项目最新进展见[接手说明](HANDOFF.md)。旧的 [TEAM_BRIEF](TEAM_BRIEF.md) 保留了早期备选研究和未认领的分工草案，当前队友上手以本 README 为准。
+代码生成、文档撰写和部分验证有 AI 参与。具体分工见 [AI 使用说明](AI_USAGE.md)。在保留 Git 历史的仓库里可运行 `git show --stat a240ea1` 或替换为上面的任一提交号。

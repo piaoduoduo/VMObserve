@@ -1,0 +1,97 @@
+{
+  "date": "2026-12-18",
+  "scope": "web C grading on WSL2",
+  "data_origin": "real_execution",
+  "independent_learner_trial": false,
+  "case_size_kib": 16384,
+  "runs": [
+    {
+      "run_id": "20261218T043622.508073Z",
+      "report_sha256": "8ca357ac533faf010b2c8dc7e715071bc64e52ee2a74bf185a6451c36bd8005d",
+      "kernel": "6.6.87.2-microsoft-standard-WSL2",
+      "student_sha256": "e9d1cc055a5678d9026a427537f09a2af2a1e8c4d68ceca0b965439c60bee16b",
+      "case_id": "course-16384KiB-1-student",
+      "step_pages": 1,
+      "page_bytes": 4096,
+      "stages": [
+        {
+          "phase": "allocated",
+          "written_positions": 0,
+          "rss_kib": 4,
+          "action_minor": 1,
+          "page_1_present": false,
+          "page_1_expected_written": false
+        },
+        {
+          "phase": "write_quarter",
+          "written_positions": 1024,
+          "rss_kib": 4096,
+          "action_minor": 1023,
+          "page_1_present": true,
+          "page_1_expected_written": true
+        },
+        {
+          "phase": "write_half",
+          "written_positions": 2048,
+          "rss_kib": 8192,
+          "action_minor": 1024,
+          "page_1_present": true,
+          "page_1_expected_written": true
+        },
+        {
+          "phase": "write_all",
+          "written_positions": 4096,
+          "rss_kib": 16384,
+          "action_minor": 2048,
+          "page_1_present": true,
+          "page_1_expected_written": true
+        }
+      ],
+      "write_phases_minor_sum": 4095
+    },
+    {
+      "run_id": "20261218T043629.589969Z",
+      "report_sha256": "b6144111c53170f876bd87a2a5e0d7d546fb43b3e3334d225105eff69f637a14",
+      "kernel": "6.6.87.2-microsoft-standard-WSL2",
+      "student_sha256": "00d1fd43c73e7268eb0f4cc6953c305078a578883688207b363f915446818e0e",
+      "case_id": "course-16384KiB-1-student",
+      "step_pages": 4,
+      "page_bytes": 4096,
+      "stages": [
+        {
+          "phase": "allocated",
+          "written_positions": 0,
+          "rss_kib": 4,
+          "action_minor": 1,
+          "page_1_present": false,
+          "page_1_expected_written": false
+        },
+        {
+          "phase": "write_quarter",
+          "written_positions": 256,
+          "rss_kib": 1024,
+          "action_minor": 255,
+          "page_1_present": false,
+          "page_1_expected_written": false
+        },
+        {
+          "phase": "write_half",
+          "written_positions": 512,
+          "rss_kib": 2048,
+          "action_minor": 256,
+          "page_1_present": false,
+          "page_1_expected_written": false
+        },
+        {
+          "phase": "write_all",
+          "written_positions": 1024,
+          "rss_kib": 4096,
+          "action_minor": 512,
+          "page_1_present": false,
+          "page_1_expected_written": false
+        }
+      ],
+      "write_phases_minor_sum": 1023
+    }
+  ]
+}

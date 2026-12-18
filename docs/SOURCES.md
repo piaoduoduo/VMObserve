@@ -2,16 +2,25 @@
 
 ## 课程代码来源
 
-下表列出与华中科技大学操作系统课程《应用层实验－学生版》代码包逐份核对、SHA-256 相同的四份文件。
+2026 年 12 月 19 日，队长确认已获得以下课程内容用于本项目公开展示和再分发的授权。课程材料来自华中科技大学操作系统课程《应用层实验－学生版》。课程原件和沿用的教学骨架保留原权利归属。项目原创部分的许可见 [NOTICE](../NOTICE)。
 
-| 仓库文件 | 课程代码包中的原始路径 |
-| --- | --- |
-| [第 1 组 hello.c](../work/course-labs/group12/basics/hello.c) | `lab1/lab1_2/hello.c` |
-| [第 2 组 zero.c](../work/course-labs/group12/basics/zero.c) | `lab2/lab2_2/zero.c` |
-| [容器 Dockerfile](../work/course-labs/group12/container/Dockerfile) | `lab2/lab2_3/Dockerfile` |
-| [容器 hello.c](../work/course-labs/group12/container/hello.c) | `lab2/lab2_3/hello.c` |
+| 本仓库的源文件 | 课程包中的文件或目录 | 用途与改动 |
+| --- | --- | --- |
+| [group12/basics/hello.c](../work/course-labs/group12/basics/hello.c) | `lab1/lab1_2/hello.c` | 输出与命令跟踪，仅加来源注释 |
+| [group12/basics/zero.c](../work/course-labs/group12/basics/zero.c) | `lab2/lab2_2/zero.c` | 除零异常，仅加来源注释 |
+| [group12/container/Dockerfile](../work/course-labs/group12/container/Dockerfile) | `lab2/lab2_3/Dockerfile` | 容器镜像构建，仅加来源注释 |
+| [group12/container/hello.c](../work/course-labs/group12/container/hello.c) | `lab2/lab2_3/hello.c` | 容器内运行，仅加来源注释 |
+| [group4/lab4_1/fork_exec_wait.c](../work/course-labs/group4/lab4_1/fork_exec_wait.c) | `lab4/lab4_1` | 进程创建、替换和回收，课程骨架改编 |
+| [group4/lab4_2/pthread_test.c](../work/course-labs/group4/lab4_2/pthread_test.c) | `lab4/lab4_2` | 线程与共享变量，课程骨架改编 |
+| [group4/lab4_3/user_thread_test.c](../work/course-labs/group4/lab4_3/user_thread_test.c) | `lab4/lab4_3` | 用户级线程切换，课程骨架改编 |
+| [group4/lab4_4/pipe_communication.c](../work/course-labs/group4/lab4_4/pipe_communication.c) | `lab4/lab4_4` | 管道通信，课程骨架改编 |
+| [group4/lab4_4/thread_communication.c](../work/course-labs/group4/lab4_4/thread_communication.c) | `lab4/lab4_4` | 线程通信与同步，课程骨架改编 |
 
-第 4 组在课程包 `lab4/lab4_1` 至 `lab4/lab4_4` 的五份骨架上改编，新增了 `child_prog.c`。原件和沿用的骨架部分保留课程材料的权利归属，公开再分发授权待课程组确认。团队原创代码和文档的许可见[授权说明](../NOTICE)。[第 4 组改编记录](GROUP4_COMPLETION_20261116.md)
+最初核对时，前四份文件与课程包的 SHA-256 一致。本次仅在文件开头补充来源注释。第 4 组另有队伍新增的 `child_prog.c`，改编细节见[进程与线程实验记录](GROUP4_COMPLETION_20261116.md)。
+
+### 随实验保存的历史源码
+
+`examples/` 中有 14 份记录保留了上表第 4 组的五份文件，每份都在 `source/course-labs/group4/` 下。包括过去未写来源注释的版本，其课程来源与授权范围均见上表。历史快照保留采样当日的字节和 `report.json` 中的摘要，方便复核当时实际运行的代码。运行新实验时使用 `work/` 下带注释的文件。
 
 ## 2026-11-16 全国功能赛优秀作品
 
@@ -112,7 +121,7 @@
 
 ## 2026-11-11：内核实现赛制深化
 
-详细分析和待确认项见 [OS_KERNEL_RULES.md](OS_KERNEL_RULES.md)。暂按用户此前排除七道功能挑战题的范围研究平行的内核实现赛道，尚未决定转向。
+详细分析和待确认项见 [OS_KERNEL_RULES.md](https://github.com/piaoduoduo/VMObserve/blob/df063f6e27716b0c1fe9d27af5a172ed547c19fe/docs/OS_KERNEL_RULES.md)。暂按用户此前排除七道功能挑战题的范围研究平行的内核实现赛道，尚未决定转向。
 
 - 实际浏览[区域内核官网](https://os.educg.net/#/index?TYPE=26OS_ZXHNK)的大赛时刻、章程与技术方案、比赛内容和提交方式、技术报告、技术支持。官方要求内核源码、构建文件、Docker、官方功能与性能测试完整通过记录及有效成绩、设计文档与视频；通过指定 GitLab 项目链接评测，HTTPS 推拉。链接的提交指南仍是 2024 文件，未当作 2026 测例依据。
 - [公开平台](https://course.educg.net/pages/contest/contest.jsp?contestCID=0&contestID=z0ZUSt-KKQQ&doVisit=true&my=false)显示 10/10 19:26–12/27 23:59 阶段时间，另有 02/01 23:59 结束栏，后者不替代作品截止。[排行榜](https://course.educg.net/pages/contest/contest_rank.jsp?contestID=z0ZUSt-KKQQ&my=false&contestCID=0)提示当前提交结果暂未生成排行榜。官网当时 87 支队伍仅为报名数量，不用于估计有效竞争队数或获奖概率。

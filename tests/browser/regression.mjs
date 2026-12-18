@@ -206,6 +206,27 @@ try {
     return {screenshot: source, stack_outcome_note: true};
   });
   await check(plan[3], async () => {
+    // VM-01 could not find Next without scrolling on the first demand-paging step.
+    const firstStep = [];
+    for (const viewport of [{width:1280, height:720}, {width:390, height:844}]) {
+      await page.setViewportSize(viewport);
+      await open('/?verification=1#run=' + demandId + '&topic=group3&case=0&step=0');
+      const next = page.locator('.seq-navigation [data-replay-direction="next"]');
+      await next.waitFor();
+      assert.equal(await next.getAttribute('data-course-step'), '1');
+      // Playwright's click auto-scrolls. Check the actual hit target first.
+      const reachable = await next.evaluate(button => {
+        const {left, right, top, bottom} = button.getBoundingClientRect();
+        const center = document.elementFromPoint((left + right) / 2, (top + bottom) / 2);
+        return left >= 0 && right <= innerWidth && top >= 0 && bottom <= innerHeight && button.contains(center);
+      });
+      assert(reachable, 'Next is outside the initial viewport or covered at ' + viewport.width);
+      const capture = await screenshot('vm01-first-step-' + viewport.width);
+      await next.click();
+      await page.locator('.seq-navigation .replay-progress').filter({hasText:'第 2 / 6 步'}).waitFor();
+      firstStep.push({...viewport, next_visible: true, opened_step: 2, screenshot: capture});
+    }
+    await page.setViewportSize({width:1280, height:900});
     await open(demandPath);
     const tracker = page.locator('#demand-page-tracker');
     await tracker.waitFor();
@@ -231,7 +252,7 @@ try {
     assert.equal(await tracker.locator('[aria-pressed="true"]').getAttribute('data-track-page'), after);
     await page.locator('#replay-notes > summary').click();
     assert.equal(await page.locator('[data-note-field="prediction"]').inputValue(), marker + ' Agent UI verification');
-    return {page_before: current, page_after: after, note_survived_reload: true, screenshot: await screenshot('02-tracker-notes')};
+    return {vm01: firstStep, page_before: current, page_after: after, note_survived_reload: true, screenshot: await screenshot('02-tracker-notes')};
   });
   await check(plan[4], async () => {
     await page.locator('#toggle-runs').click();
