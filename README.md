@@ -82,7 +82,9 @@ python3 work/run_all.py --suite sequence
 
 ## 参赛材料
 
-演示视频（百度网盘）：待录制，发布后在这里填写分享链接。当前可用的设计、测试和同类作品对照见[交付材料清单](docs/GEMINI_REVIEW_20261119.md)。
+演示视频（百度网盘）待录制上传。
+
+[技术报告与同类对照](docs/FOCUS_TECHNICAL_REPORT.md) · [跨环境实测](docs/evidence/vm-reproduction-20261212.json) · [完整回归](docs/VERIFICATION.md) · [AI 使用说明](docs/AI_USAGE.md) · [课程来源](docs/SOURCES.md)
 
 ## 许可证
 

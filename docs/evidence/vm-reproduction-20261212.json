@@ -1,0 +1,361 @@
+{
+  "commit": "5654f07c6afc8601360b2b6657671ef0100b7aac",
+  "scope": "One physical host. Native Linux processes in WSL2 and openEuler QEMU TCG. One repeat per suite. No independent student trial.",
+  "archive_sha256": "0bc42fb77293a1e89e762e3788f747cb3d9d1a0f76a3bf139995b8ec16f39662",
+  "environments": {
+    "wsl": {
+      "raw_archive_sha256": "e24513c02a219eaf8905e4864f83c743393972e901f595784f0847a091971730",
+      "bundled_replay": "passed",
+      "bundled_receipt_sha256": "8221d7753c4b38982929b5bf48690ba0a2d62a7def656bdeaa387a9a01f6a9ac",
+      "runs": [
+        {
+          "run_id": "20261212T124906.737304Z",
+          "status": "completed",
+          "report_sha256": "b67e9b405bb51d65c860c859ef33eec367c727eab27f3173433088f17d428b4e",
+          "verified_source_files": 99,
+          "integrity": "verified",
+          "cases": {
+            "sequence-1": {
+              "validation": "passed",
+              "related_vma_count": 2,
+              "related_size_kib": 1432,
+              "related_rss_kib": 20,
+              "same_vma": true,
+              "rss_by_unique_vma_kib": [
+                4,
+                16
+              ]
+            }
+          }
+        },
+        {
+          "run_id": "20261212T124930.519906Z",
+          "status": "completed",
+          "report_sha256": "e62b5cf98ca324138dc7d587dec32ed981eb1f9af30c63688ef5a7cd8bfadaa3",
+          "verified_source_files": 99,
+          "integrity": "verified",
+          "cases": {
+            "demand512-1": {
+              "validation": "passed",
+              "allocated_rss_kib": 4,
+              "quarter_rss_kib": 131072,
+              "quarter_huge_kib": 0,
+              "quarter_minor": 32767,
+              "mapped_after_free": false,
+              "pfn_access": "masked",
+              "1": {
+                "present": [
+                  0,
+                  1,
+                  1
+                ],
+                "expected_written": [
+                  0,
+                  1,
+                  1
+                ]
+              },
+              "32768": {
+                "present": [
+                  0,
+                  0,
+                  1
+                ],
+                "expected_written": [
+                  0,
+                  0,
+                  1
+                ]
+              }
+            }
+          }
+        },
+        {
+          "run_id": "20261212T124959.268700Z",
+          "status": "completed",
+          "report_sha256": "1d749f4ae1f2da3d44e0a762cd89864a0babf2ed5725e7ff9e03c8705858b297",
+          "verified_source_files": 99,
+          "integrity": "verified",
+          "cases": {
+            "demand512-thp-off-1": {
+              "validation": "passed",
+              "allocated_rss_kib": 0,
+              "quarter_rss_kib": 131072,
+              "quarter_huge_kib": 0,
+              "quarter_minor": 32768,
+              "mapped_after_free": false
+            },
+            "demand512-thp-on-1": {
+              "validation": "passed",
+              "allocated_rss_kib": 0,
+              "quarter_rss_kib": 131072,
+              "quarter_huge_kib": 131072,
+              "quarter_minor": 64,
+              "mapped_after_free": false
+            }
+          }
+        },
+        {
+          "run_id": "20261212T125030.202217Z",
+          "status": "completed",
+          "report_sha256": "b439551c56b55fbfde0b5637ec76c3ac094362ac63bae13aaa068aa749d40595",
+          "verified_source_files": 99,
+          "integrity": "verified",
+          "cases": {
+            "stack-normal-8192-1": {
+              "validation": "passed",
+              "last_depth": 64,
+              "signal": 0
+            },
+            "stack-overflow-512-1": {
+              "validation": "passed",
+              "last_depth": 48,
+              "signal": 11
+            },
+            "stack-overflow-2048-1": {
+              "validation": "passed",
+              "last_depth": 240,
+              "signal": 11
+            }
+          }
+        },
+        {
+          "run_id": "20261212T125103.308244Z",
+          "status": "completed",
+          "report_sha256": "51187a68927f292a08a5c28727ab2f496c2797c35c7c3a0fd11ff51c616b64c6",
+          "verified_source_files": 99,
+          "integrity": "verified",
+          "cases": {
+            "baseline-16MiB-1": {
+              "validation": "passed",
+              "pfn_access": "masked",
+              "fork_shared_different_frames": null,
+              "child_write_different_frames": null
+            }
+          }
+        },
+        {
+          "run_id": "20261212T125125.988590Z",
+          "status": "completed",
+          "report_sha256": "020f2333c006a741af5ccc4ee8c875aceaca6861b9ffd160cdcd868ba70f485b",
+          "verified_source_files": 99,
+          "integrity": "verified",
+          "cases": {
+            "thp-sparse-off-1": {
+              "validation": "passed",
+              "rss_kib": 64,
+              "huge_kib": 0,
+              "action_minor": 16
+            },
+            "thp-sparse-on-1": {
+              "validation": "passed",
+              "rss_kib": 32768,
+              "huge_kib": 32768,
+              "action_minor": 16
+            },
+            "thp-full-off-1": {
+              "validation": "passed",
+              "rss_kib": 32768,
+              "huge_kib": 0,
+              "action_minor": 8192
+            },
+            "thp-full-on-1": {
+              "validation": "passed",
+              "rss_kib": 32768,
+              "huge_kib": 32768,
+              "action_minor": 16
+            }
+          }
+        }
+      ],
+      "distribution": "Ubuntu 22.04.1 LTS",
+      "kernel": "6.6.87.2-microsoft-standard-WSL2",
+      "effective_uid": 65534,
+      "python": "3.10.6",
+      "page_bytes": 4096,
+      "thp_enabled": "always [madvise] never",
+      "raw_archive": "wsl120.tgz"
+    },
+    "oe": {
+      "raw_archive_sha256": "ae8ae7a74a73880506993367c53d830b1ae95256212c7ca6b0513587b7870200",
+      "bundled_replay": "passed",
+      "bundled_receipt_sha256": "d923443ab684be596cdf38e2dcba704d42bf45f264dc5902b4083ae00cd217f2",
+      "runs": [
+        {
+          "run_id": "20261212T124911.029577Z",
+          "status": "completed",
+          "report_sha256": "1cc36d534b5b30f94f3d06c82c5a824484f97cfd42720fb0ad8436486c22e786",
+          "verified_source_files": 99,
+          "integrity": "verified",
+          "cases": {
+            "sequence-1": {
+              "validation": "passed",
+              "related_vma_count": 2,
+              "related_size_kib": 1428,
+              "related_rss_kib": 16,
+              "same_vma": true,
+              "rss_by_unique_vma_kib": [
+                4,
+                12
+              ]
+            }
+          }
+        },
+        {
+          "run_id": "20261212T124939.231467Z",
+          "status": "completed",
+          "report_sha256": "6af3bb741b37b37378246638474c2e681f875ed4c73d3af3760f732ed08ff9da",
+          "verified_source_files": 99,
+          "integrity": "verified",
+          "cases": {
+            "demand512-1": {
+              "validation": "passed",
+              "allocated_rss_kib": 8,
+              "quarter_rss_kib": 131812,
+              "quarter_huge_kib": 131072,
+              "quarter_minor": 247,
+              "mapped_after_free": false,
+              "pfn_access": "visible",
+              "1": {
+                "present": [
+                  0,
+                  1,
+                  1
+                ],
+                "expected_written": [
+                  0,
+                  1,
+                  1
+                ]
+              },
+              "32768": {
+                "present": [
+                  0,
+                  1,
+                  1
+                ],
+                "expected_written": [
+                  0,
+                  0,
+                  1
+                ]
+              }
+            }
+          }
+        },
+        {
+          "run_id": "20261212T125006.912341Z",
+          "status": "completed",
+          "report_sha256": "e9e9fcf2225a50a5ba8bf5962ce07fc07cb5f9023a59f337beb8eba0e5cf3fc8",
+          "verified_source_files": 99,
+          "integrity": "verified",
+          "cases": {
+            "demand512-thp-off-1": {
+              "validation": "passed",
+              "allocated_rss_kib": 0,
+              "quarter_rss_kib": 131072,
+              "quarter_huge_kib": 0,
+              "quarter_minor": 32768,
+              "mapped_after_free": false
+            },
+            "demand512-thp-on-1": {
+              "validation": "passed",
+              "allocated_rss_kib": 0,
+              "quarter_rss_kib": 131072,
+              "quarter_huge_kib": 131072,
+              "quarter_minor": 64,
+              "mapped_after_free": false
+            }
+          }
+        },
+        {
+          "run_id": "20261212T125036.555610Z",
+          "status": "completed",
+          "report_sha256": "3a1196607d530ef1ad8486d6bebc2475dda3ff2393a23461eb5b837cdb1f1a78",
+          "verified_source_files": 99,
+          "integrity": "verified",
+          "cases": {
+            "stack-normal-8192-1": {
+              "validation": "passed",
+              "last_depth": 64,
+              "signal": 0
+            },
+            "stack-overflow-512-1": {
+              "validation": "passed",
+              "last_depth": 48,
+              "signal": 11
+            },
+            "stack-overflow-2048-1": {
+              "validation": "passed",
+              "last_depth": 240,
+              "signal": 11
+            }
+          }
+        },
+        {
+          "run_id": "20261212T125110.099911Z",
+          "status": "completed",
+          "report_sha256": "c4572a07ebb20e97fa38bf7e6a429ee5c0b68f361bb50885cbca17dc964d9925",
+          "verified_source_files": 99,
+          "integrity": "verified",
+          "cases": {
+            "baseline-16MiB-1": {
+              "validation": "passed",
+              "pfn_access": "visible",
+              "fork_shared_different_frames": [],
+              "child_write_different_frames": [
+                0,
+                4
+              ]
+            }
+          }
+        },
+        {
+          "run_id": "20261212T125131.718443Z",
+          "status": "completed",
+          "report_sha256": "894660efd910695259eafd0b343f7fe12d63d2d599e8b075c558634ea8018ed8",
+          "verified_source_files": 99,
+          "integrity": "verified",
+          "cases": {
+            "thp-sparse-off-1": {
+              "validation": "passed",
+              "rss_kib": 64,
+              "huge_kib": 0,
+              "action_minor": 16
+            },
+            "thp-sparse-on-1": {
+              "validation": "passed",
+              "rss_kib": 32768,
+              "huge_kib": 32768,
+              "action_minor": 16
+            },
+            "thp-full-off-1": {
+              "validation": "passed",
+              "rss_kib": 32768,
+              "huge_kib": 0,
+              "action_minor": 8192
+            },
+            "thp-full-on-1": {
+              "validation": "passed",
+              "rss_kib": 32768,
+              "huge_kib": 32768,
+              "action_minor": 16
+            }
+          }
+        }
+      ],
+      "distribution": "openEuler 24.03 (LTS)",
+      "kernel": "6.6.0-28.0.0.34.oe2403.x86_64",
+      "effective_uid": 0,
+      "python": "3.11.6",
+      "page_bytes": 4096,
+      "thp_enabled": "[always] madvise never",
+      "raw_archive": "oe120.tgz"
+    }
+  },
+  "page_series_order": [
+    "allocated",
+    "write_quarter",
+    "write_half"
+  ]
+}
