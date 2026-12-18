@@ -1,5 +1,19 @@
 # 实际验证记录
 
+## 2026-12-18 完整可见浏览器统一回归（`complete: true`）
+
+在 Windows 11 图形桌面（Python 3.11.8、Node v24.18.0、Microsoft Edge）对已推送的干净基线 `959c7f8d74b7865d49d3abf3d4cbad1050a82e53`（`git_status_before: ""`，含 `df063f6` 收口修复与 `959c7f8` 参赛材料顶层索引及历史草稿清理）运行完整统一回归 `python -B tests/run_regression.py`（不带 `--skip-browser`），结果全部通过（`status: "passed"`、`complete: true`、`source_files_unchanged_during_run: true`，退出码 `0`）：
+
+| 步骤 | 实际结果 |
+| --- | --- |
+| `python` | **152/152** 通过（0 跳过） |
+| `node` | **118/118** 通过（0 失败、0 跳过） |
+| `bundled` | `work/verify_submission.py` 十份随仓实测全部通过 |
+| `browser` | **10/10** 组可见 Edge 浏览器检查通过（首页页表联动、模拟复做忙碌响应、3.2 源码与翻步、逐页追踪笔记保留、记录切换与 390×844 窄屏恢复、回放导出、COW/THP 源码、课程笔记保存下载、课程笔记导入往返、采集取消与恢复） |
+| `downloaded_worksheet` | 真实下载的课程笔记 JSON 通过 `work/verify_submission.py --worksheet` 离线校验（退出码 `0`） |
+
+本机完整收据、源码 SHA256 清单、命令日志、浏览器截图与下载副本保存于 `output/regression/20261218T110519.044848Z/`（未入 Git）。边界说明：本轮回归为全链路软件与可见浏览器复验（`new_linux_sampling: false`、`independent_learner_trial: false`），其中浏览器取消/恢复检查使用明确模拟接口，不代替新的 Linux 实采或独立学生试用；仅补充本验证文档不改变受验代码。
+
 ## 2026-12-16 冻结前收口复核与边缘修复
 
 受验基线为 `13f82ff`（含 12 月 8–15 日合入的笔记完整备份、3.3 原位翻步与选页预测、COW/THP 预测核对、3.2 跨运行验证及网页内 Linux 命名空间隔离 C 编程实战），并在独立收口分支补充三处边缘修复：课程笔记备份导入保留本地已选不同阶段、编译阶段被取消时规范落盘 `cancelled`（退出码 `130`）、3.3 释放态缺少样本时安全判空，以及 Windows 进程退出测试同步等待目标子进程。
