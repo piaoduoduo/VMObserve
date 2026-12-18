@@ -82,7 +82,19 @@ python3 work/run_all.py --suite sequence
 
 ## 参赛材料
 
-演示视频（百度网盘）：待录制，发布后在这里填写分享链接。当前可用的设计、测试和同类作品对照见[交付材料清单](docs/GEMINI_REVIEW_20261119.md)。
+- **演示视频（百度网盘）**：待录制，发布后在这里填写分享链接。
+
+以下按区域赛功能挑战第 5 题「课程实践案例」的评审材料要求提供一键直达索引：
+
+| 评审交付项 | 核心入口（点击直达） | 说明 |
+| --- | --- | --- |
+| **技术与设计文档** | [参赛技术说明](docs/FOCUS_TECHNICAL_REPORT.md) · [系统架构与实现](docs/ARCHITECTURE.md) · [结果数据格式](docs/RESULT_SCHEMA.md) · [采集取消与异常恢复](docs/COLLECTION_LIFECYCLE.md) | 覆盖 3.2/3.3、COW/THP、网页隔离 C 实战、数据口径与进程清理设计 |
+| **功能与测试分析** | [实际验证与回归记录](docs/VERIFICATION.md) · [统一回归验收说明](docs/REGRESSION.md) · [3.2/3.3 参赛基线](docs/FOCUS_BASELINE.md) · [异机复现最终报告](docs/CROSS_MACHINE_REPRODUCTION_20261202.md) · [模拟评委复评](docs/COMPETITION_JUDGE.md) | 含十份随仓实测、152 项 Python + 118 项 Node 回归、异机验收及离线复核入口 |
+| **教学与课程材料** | [课程目标与指导书对照](docs/COURSE_ALIGNMENT.md) · [学习流程与笔记核验](docs/LEARNING_WORKFLOW.md) · [学生 C 实战任务单](work/lessons/demand/WORKSHEET.md) · [主线实验与试用任务单](docs/FOCUS_TRIAL.md) | 对应华科 OS 实验指导书，提供预测、实测对照、笔记备份与教师首答复核 |
+| **同类作品对比** | [往届全国优秀作品对读](docs/NATIONAL_REFERENCE_STUDY_20261116.md) · [区域课程实践作品对照](docs/REGIONAL_COURSE_COMPARISON.md) | 基于固定提交源码与公开资料的客观对照，区分参考方法与原创实现 |
+| **问题解决与开发过程** | [阶段开发与交接记录](docs/HANDOFF.md) · [页表观测方案与实测](docs/PAGEMAP_PTE_PLAN.md) · [工作流程复核（2026-11-20）](docs/WORKFLOW_REVIEW_20261120.md) | 保留完整迭代轨迹、失败排障记录与证据边界 |
+| **AI 工具使用说明** | [AI 使用记录（持续更新）](docs/AI_USAGE.md) | 如实披露工具、用途、人工设计/审查边界与历次实测范围 |
+| **队员贡献与开源合规** | [队员说明与提交对应](docs/TEAM_README.md) · [协作分工](docs/COLLABORATION.md) · [参赛承诺与准则](docs/COMPETITION_COMMITMENTS.md) · [LICENSE](LICENSE) · [NOTICE](NOTICE) · [来源对照](docs/SOURCES.md) | 可通过 `git shortlog -sn main` 核对三名队员原始提交与许可范围 |
 
 ## 许可证
 
