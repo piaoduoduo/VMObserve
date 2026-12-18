@@ -299,6 +299,25 @@ class ServerTests(unittest.TestCase):
             write_json(file, notes)
             checked = verify_worksheet_file(file, [renamed])
             self.assertEqual(checked["bindings"][0]["tracked_page"], page)
+            # The same report/case may have a separate worksheet for each sampled page.
+            indexed = "evidence:" + json.dumps([evidence["report_sha256"], evidence["case_id"], 32768], separators=(",", ":"))
+            extra = {"phase": "write_quarter", "evidence": {**evidence, "tracked_page": page}}
+            backup_notes = {**notes, "schema_version": "vmobserve.worksheet-backup/v1",
+                            "other_drafts": {indexed: extra}}
+            write_json(file, backup_notes)
+            self.assertEqual(verify_worksheet_file(file, [renamed])["bindings"][-1]["tracked_page"], page)
+            backup_notes["other_drafts"] = {indexed.replace(",32768]", ",1]"): extra}
+            write_json(file, backup_notes)
+            with self.assertRaisesRegex(ValueError, "identity mismatch"):
+                verify_worksheet_file(file, [renamed])
+            no_sample = {"phase": "freed", "evidence": {**evidence, "phase": "freed", "selected_page_index": 32768}}
+            backup_notes["other_drafts"] = {indexed: no_sample}
+            write_json(file, backup_notes)
+            self.assertNotIn("tracked_page", verify_worksheet_file(file, [renamed])["bindings"][-1])
+            backup_notes["other_drafts"] = {indexed: {**extra, "evidence": {**extra["evidence"], "selected_page_index": 1}}}
+            write_json(file, backup_notes)
+            with self.assertRaisesRegex(ValueError, "invalid page selection"):
+                verify_worksheet_file(file, [renamed])
             for change in ({"page_index": 0}, {"page_index": True}, {"vaddr": "ffff"},
                            {"present": 1}, {"swapped": True}, {"expected_written": True}):
                 with self.subTest(change=change):

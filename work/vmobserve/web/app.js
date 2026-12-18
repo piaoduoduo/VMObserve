@@ -671,7 +671,7 @@ async function compareMerge(caseId) {
     const thirdBelow = mmap3.endHex === mmap2.startHex;
     const boundary = thirdBelow ? mmap2.startHex : mmap3.startHex;
     const html = `
-      <div class="raw-locate-banner">第 ${thirdBelow ? 3 : 2} 次 mmap 的终点接上第 ${thirdBelow ? 2 : 3} 次的起点 <code>0x${esc(boundary)}</code>。对照两份 smaps，看哪一侧的边界变了。</div>
+      <div class="raw-locate-banner">p${thirdBelow ? 3 : 2} 对应的 mmap 区间终点，正好接上 p${thirdBelow ? 2 : 3} 对应的区间起点 <code>0x${esc(boundary)}</code>。对照两份 smaps，看哪一侧的边界变了。</div>
       <div class="compare-grid">
         <article class="compare-col">
           <div class="compare-col-head"><span class="step-badge">第 3 步 · 申请 256 KiB 后</span><strong>虚拟 ${kib(r2?.size_kib)} · 已驻留物理内存 ${kib(r2?.rss_kib)}</strong></div>
