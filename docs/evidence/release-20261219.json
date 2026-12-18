@@ -1,0 +1,64 @@
+{
+  "status": "passed",
+  "complete": true,
+  "git_head": "ca98beee15d8ef816844e8f1354ca43627316ea5",
+  "git_status_before": "",
+  "started_at": "2026-12-18T17:08:14.250539+00:00",
+  "finished_at": "2026-12-18T17:09:46.135918+00:00",
+  "python": "Python 3.12.10",
+  "node": "v24.19.0",
+  "source_files_unchanged_during_run": true,
+  "new_linux_sampling": false,
+  "independent_learner_trial": false,
+  "suites": {
+    "python": "passed",
+    "node": "passed",
+    "bundled": "passed",
+    "student_records": "passed",
+    "worksheet": "passed",
+    "browser": "passed",
+    "downloaded_worksheet": "passed"
+  },
+  "browser_version": "159.0.4402.55",
+  "browser": {
+    "featured_pagemap_links": "passed",
+    "synthetic_rerun_busy": "passed",
+    "sequence_source_controls": "passed",
+    "demand_tracker_preserves_notes": "passed",
+    "record_switching_and_restore": "passed",
+    "replay_exports": "passed",
+    "cow_thp_sources": "passed",
+    "worksheet_save_download": "passed",
+    "worksheet_import_round_trip": "passed",
+    "collection_cancel_recovery": "passed"
+  },
+  "python_passed": 152,
+  "node_passed": 119,
+  "vm01_first_view": [
+    {
+      "width": 1280,
+      "height": 720,
+      "next_visible": true,
+      "opened_step": 2,
+      "screenshot": "vm01-first-step-1280.png",
+      "sha256": "d893a8779a1a18f86cc57f0ca162239e28af947224844ea2a24e646e81949aa7"
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "next_visible": true,
+      "opened_step": 2,
+      "screenshot": "vm01-first-step-390.png",
+      "sha256": "8f1dd5b2c07010f2b4e55c32732ceebcd008823d2a33b9d0931fbcb24b4debbc"
+    }
+  ],
+  "evidence_sha256": {
+    "RESULT.json": "f4eb12dde08e52502cfb77c00844a47ec0d34be44f2b7eef8fed225bc5c57cba",
+    "SOURCE_SHA256.json": "af13cf918dce320b09f9c23fe7c184114cd5cea8a168cb0a093f9beeb7f4bfd1",
+    "ARTIFACTS_SHA256.json": "0009a3a69658dfb02f3d9550bdbf85e65bea460bc302ba8665d930ea7d9851dc",
+    "browser/RESULT.json": "29a07db035dc7a9be9887ff7977e622d7d0e88a3dfc10af84974586595653c61",
+    "student_records.stdout.log": "76af27cc44f4cc7444f5c6f30a4fdda7ce0a22d43b3d0e84933129899d06d403",
+    "worksheet.stdout.log": "cf7770e7105351aaedb3d147b25c1a7c2e6c369101ea4cd1505b9e3f0428af25",
+    "downloaded_worksheet.stdout.log": "16abfdf88a8dcf970c7f316de5c4b4876982322df8dc820d629a5f988d53c97d"
+  }
+}
