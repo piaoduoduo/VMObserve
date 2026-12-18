@@ -1137,6 +1137,39 @@ dialog::backdrop { background: rgba(15, 23, 42, .48); }
 .lesson-page section { background: var(--surface); border: 1px solid var(--line); padding: clamp(16px, 2.5vw, 24px); border-radius: 12px; margin-bottom: 18px; }
 .lesson-page label { display: block; margin: 10px 0 6px; font-weight: 600; }
 .lesson-page textarea { display: block; width: 100%; padding: 10px 12px; border: 1px solid var(--line-strong); border-radius: 6px; margin: 8px 0 12px; }
+/* 课内练习链接沿用课程蓝色，访问后也保持一致的外观。 */
+.course-reading .lesson-page a {
+  color: var(--accent-hover);
+  font-weight: 600;
+  text-decoration: none;
+  text-underline-offset: 4px;
+  overflow-wrap: anywhere;
+  border-radius: 4px;
+}
+.course-reading .lesson-page a:hover { text-decoration: underline; text-decoration-thickness: 1px; }
+.course-reading .lesson-page :is(#worksheet-back, #worksheet-evidence, #student-result a) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 36px;
+  max-width: 100%;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-soft);
+  font-size: 13px;
+  line-height: 1.45;
+  text-decoration: none;
+}
+.course-reading .lesson-page #worksheet-back { margin-bottom: 14px; }
+.course-reading .lesson-page #worksheet-evidence { background: var(--accent-soft); border-color: #dbeafe; }
+.course-reading .lesson-page #student-result a { min-height: 30px; padding: 5px 9px; white-space: nowrap; }
+.course-reading .lesson-page :is(#worksheet-evidence, #student-result a)::after { content: "→"; flex: none; }
+.course-reading .lesson-page :is(#worksheet-back, #worksheet-evidence, #student-result a):hover {
+  background: var(--accent-soft);
+  border-color: #93c5fd;
+}
 .notice { background: var(--accent-soft); border-left: 4px solid var(--accent); border-radius: 0 6px 6px 0; padding: 10px 14px; margin: 14px 0 20px; font-size: 14px; }
 
 /* Responsive */
