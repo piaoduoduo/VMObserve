@@ -6,8 +6,8 @@
 
 - [成员贡献](TEAM_README.md)和[AI 使用说明](AI_USAGE.md)说明各项工作如何完成，早期日志另列。
 - [课程来源与授权](SOURCES.md#课程代码来源)覆盖四份示例和五份骨架改编，历史记录按采集日期保留。新文件头已注明课程来源。
-- [VM-01](FOCUS_TRIAL.md#vm-01-的反馈与后续改动)指出 3.3 首屏难找翻步按钮。原件标为协助回放。独立学生的操作与反馈需另行登记。
-- 剩余交付操作为补上视频链接、核实官网队员名单与指定 GitLab 项目、推送获准的版本并保存回执。详见[提交检查](COMPETITION_COMMITMENTS.md#提交时核对)。
+- [四位同学的反馈](FOCUS_TRIAL.md#初版反馈与改进)分别涉及翻步按钮、实验重点、学习主线和配色。VM-01 保留了协助回放的原始记录。
+- 已核对官网三人名单、选题 `proj5` 和[希冀绑定的 GitLab 项目](https://gitlab.eduxiji.net/T2026104879913144/project3328599-425781)。录制后把视频链接补到 README，同步 GitHub 的 `main` 与 GitLab 的 `main`、`master`。希冀归档页标明使用 `master`，提交前核对分支和提交号，归档后保存回执。详见[提交检查](COMPETITION_COMMITMENTS.md#提交时核对)。
 
 ## 历史开发记录
 

@@ -1,12 +1,26 @@
 # 结果格式 v1
 
-格式标识：`schema_version = "vmobserve.run/v1"`。Python 3.10+，JSON UTF-8，内存计量为 KiB，动作计数无单位。原始探针 JSONL 保持兼容；报告是统一外壳，不能替代原始证据。
+报告格式为 `vmobserve.run/v1`，文件使用 UTF-8 编码。先看 `data_origin` 确认数据来源，再看 `view_mode` 判断当前是在读首次执行的记录，还是从原文重新回放。内存大小通常以 KiB 表示，名称带 `_bytes` 的字段以字节为单位。
+
+## 交付版常用字段
+
+| 从页面核对什么 | 在记录里找什么 |
+| --- | --- |
+| 3.2 申请的块和所在映射 | `data.samples[].blocks` 中的 `requested_bytes`、`alive` 和 `mappings`，同一阶段按映射起止地址去重 |
+| 3.3 程序写入和页面驻留 | `data.samples[].pagemap.entries` 中的 `page_index`、`vaddr`、`expected_written` 和 `present` |
+| 同一页是不是仍由父子共享 | 先按 `phase`、`role`、页号和地址配对，再查 `pfn_access`。只有 `visible` 时才比较驻留页的 `pfn` |
+| 这一阶段的内存占用和次缺页 | `rss_kib`、`huge_kib` 统计目标映射，`action_minor` 统计进程在本步的增量。映射消失时，对应的映射读数留空 |
+| 课程笔记交给老师或迁移浏览器 | `vmobserve.worksheet/v1` 保存回答和当前草稿，`vmobserve.worksheet-backup/v1` 还包含其他草稿。回放页的笔记单独使用 `vmobserve.replay-notes/v1` |
+
+页表记录是可选项。早期记录未采集时没有 `pagemap`，已采集但帧号被屏蔽时保留 Present 和 `pfn: null`。详见[一份原始条目和权限说明](PAGEMAP_OBSERVATIONS.md)及[笔记导入方法](LEARNING_WORKFLOW.md#课程笔记的导入与恢复)。
+
+## 运行报告
 
 | 字段 | 含义 |
 | --- | --- |
-| run_id / started_at / finished_at | 执行环境 UTC 标识与时间，客体时钟未保证与宿主同步 |
-| data_origin | 真实运行为 real_execution；单元测试构造数据为 synthetic_test |
-| view_mode | 原记录 execution_record；重建结果 historical_replay |
+| run_id / started_at / finished_at | 执行环境的 UTC 编号和时间。主机与虚拟机时钟可能不同 |
+| data_origin | 程序实测为 `real_execution`，单元测试构造的数据为 `synthetic_test` |
+| view_mode | 首次执行的记录为 `execution_record`，从原文重建时为 `historical_replay` |
 | environment | OS、内核、架构、页尺寸、Python/libc、THP 策略/分尺寸策略、meminfo、执行环境 |
 | sources | 相对于 source/ 的源码路径 → SHA256，包含实际 C/头文件与编排/展示源码 |
 | artifacts | 原始数据/日志相对路径 → SHA256 |

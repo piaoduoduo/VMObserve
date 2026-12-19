@@ -1,19 +1,19 @@
 # 统一回归验收
 
-维护者用同一入口运行 Python 测试、Node 测试、随仓实测复核及可见浏览器流程，保留原始日志和统一结果。它验证软件与历史证据的对应关系，不启动新的 Linux 实验，不代替真实学习者试用。仅查看项目仍只需 Python 3.10+，无需安装下面的开发依赖。
+只看网页和复核随仓实测，用 Python 3.10 或更高版本即可，见 [README](../README.md#评委复验内置记录)。下面的完整回归另用 Node 和浏览器，检查代码、网页操作和真实下载的文件。浏览器读的是已有实验记录，独立试用的反馈另见[课堂试用单](FOCUS_TRIAL.md)。
 
 ## 环境与执行
 
-完整回归需要 Python 3.10+、Git、Node.js 22+ 和已安装的 Edge 或 Chromium。先在项目根目录安装锁定的浏览器测试依赖：
+完整回归需要 Python 3.10+、Git、Node.js 22+，以及已安装的 Edge 或 Chromium。请在项目根目录依次执行下列命令。
 
 ```sh
 npm ci --prefix tests/browser --ignore-scripts
 python -B tests/run_regression.py
 ```
 
-`playwright-core` 固定为 1.65.2，只用于测试，不下载浏览器、不增加应用运行时依赖。Windows 自动查找 Edge，其他平台也可指定已有的 Chromium 系浏览器；浏览器阶段需要可用的图形桌面。
+第一条命令安装锁定版本的 `playwright-core` 1.65.2，只用于测试，不下载浏览器。第二条命令运行回归。Windows 会自动查找 Edge，其他平台可以指定现有的 Chromium 系浏览器。浏览器测试需要图形桌面。
 
-入口自动创建 `output/regression/<UTC时间>/`，完成后输出结果路径。也可指定一个**尚不存在**的目录：
+默认结果保存在 `output/regression/<UTC时间>/`。如果要指定输出位置，请选一个还不存在的目录。
 
 ```sh
 python -B tests/run_regression.py --output output/regression/my-check
@@ -53,28 +53,28 @@ python -B tests/run_regression.py --output output/regression/my-check
 
 ## 浏览器与下载
 
-每轮启动新的可见浏览器 profile，位于本轮 `browser/profile/`，不读取或更改个人 profile。连接使用 CDP `noDefaults`（[参数说明](https://playwright.dev/docs/api/class-browsertype#browser-type-connect-over-cdp)），保留浏览器下载设置；仅对测试页面启用焦点模拟，并使用防后台节流参数稳定渲染。不设置强制允许下载、不降低下载保护、不以“仍要保留不安全下载”通过检查。
+每轮测试单独创建 `browser/profile/`，沿用浏览器的默认下载保护，不读写个人配置。连接使用 CDP `noDefaults`（[参数说明](https://playwright.dev/docs/api/class-browsertype#browser-type-connect-over-cdp)），只对测试页模拟焦点，并设置防后台节流参数来稳定渲染。
 
-导出走浏览器默认 Downloads。测试只查找本应用文件名的新文件，记录原名、时间、大小和 SHA256，并复制原字节到本轮 `browser/downloads/`；旧文件不会被当作新导出。原始下载文件保留，不自动删除。若默认目录被系统重定向，用 `--downloads-dir` 指定它的实际位置；该参数只帮助查找文件，不修改浏览器下载位置。若出现阻断或保存对话框而不能完成，测试保留失败，不绕过提示。
+测试只查找本轮新增的实验台下载文件，记录文件名、时间、大小和 SHA-256，再把原始字节复制到 `browser/downloads/`。原文件仍在浏览器默认下载目录里。下载受阻或停在保存对话框时，测试会记录失败。
+
+如果系统重定向了默认下载目录，可用 `--downloads-dir` 告诉脚本到哪里找文件。这个参数不会改变浏览器的下载位置。
 
 ```sh
 python -B tests/run_regression.py --browser-executable "浏览器程序路径" --downloads-dir "实际默认下载目录"
 ```
 
-独立 profile、启动参数和正常下载行为只支持本轮操作结论，不是对每个安全开关或组织策略的完整审计。测试窗口和本轮回放服务在正常完成、断言失败时关闭；profile 作为本地诊断目录保留，不属于交付证据清单。
+测试正常结束或断言失败时，窗口和本轮回放服务都会关闭。独立浏览器配置留在本机排查问题，交付清单里只记录用于复查的证据。
 
 ## 可选外部记录复核
 
-对已取得的真实运行或笔记，可在同一轮追加以下参数，不重新编译或采集：
+手头有其他电脑的实测或学习笔记时，可以选用下面的命令，把原件核对加到同一轮测试中。
 
 ```sh
 python -B tests/run_regression.py --student-run "A完整运行目录" --student-run "B完整运行目录"
 python -B tests/run_regression.py --worksheet "学习笔记.json" --records "对应完整运行目录"
 ```
 
-外部材料需要自行提供，默认回归不依赖 A/B 机本地归档。完整原始目录的哈希与笔记引用由既有验证器检查。
-
-提供 `--student-run` 时，这些目录同时登记为本轮服务的只读外部记录；浏览器导入恢复检查优先使用第一份记录的 1 KiB 第 2 轮，只有一轮时使用第 1 轮，并在收据中记录实际轮次。下载后核验也会使用这些原件。未提供时使用随仓 512 MiB 对照的第 2 轮，默认回归仍可在新检出仓库执行。两条路径均不重新编译或采集。
+默认回归使用随仓 512 MiB 对照的第 2 轮，无需 A、B 两机的本地归档。用 `--student-run` 指定目录后，服务会把它登记为只读记录。浏览器导入和恢复笔记时优先选第一份记录的 1 KiB 第 2 轮，只有一轮就选第 1 轮。结果文件会写明实际轮次，下载后也用同一份原件核对。
 
 ## 结果与退出码
 
@@ -85,15 +85,14 @@ python -B tests/run_regression.py --worksheet "学习笔记.json" --records "对
 | `blocked` | 2 | 缺少必需工具、浏览器或相关执行条件 |
 | `partial` | 2 | 显式 `--skip-browser`，不是完整通过 |
 
-定位问题时可以使用 `--skip-browser`，但不能将其结果当成完整发布验收。失败、缺依赖和超时均保留日志，不回写此前通过记录。子进程失败后，其余独立阶段继续执行；单个浏览器场景失败后，后续场景标为 `not_run`。
+排查问题时可用 `--skip-browser` 跳过浏览器，结果标为 `partial`。某个阶段失败后，其余独立阶段仍会运行。浏览器场景如果失败，后续场景记为 `not_run`。
 
-本地收据包括：
+| 在本轮输出目录查找 | 记录内容 |
+| --- | --- |
+| `RESULT.json`、`SOURCE_SHA256.json` | 各阶段结果、命令、环境、Git 提交和实际测试的文件清单，便于定位未提交的修改 |
+| `*.command.json`、`*.stdout.log`、`*.stderr.log` | 参数、时间、退出码与原始输出 |
+| `browser/RESULT.json`、PNG、`browser/downloads/` | 页面结果、截图和实际下载的副本 |
+| `downloaded_worksheet.*` | 下载后的离线核对结果 |
+| `ARTIFACTS_SHA256.json` | 本轮文件哈希，排除持续变化的浏览器配置和清单自身 |
 
-- `RESULT.json`：阶段结果、命令、环境、Git HEAD 和工作区状态。
-- `SOURCE_SHA256.json`：实际被测文件清单。未提交修改以此清单定位，不冒称已成为新的受验提交。
-- `*.command.json`、`*.stdout.log`、`*.stderr.log`：参数、时间、退出码与原始输出。
-- `browser/RESULT.json`、PNG、`browser/downloads/`：页面结果、截图与真实下载副本。
-- `downloaded_worksheet.*`：下载后独立离线验证。
-- `ARTIFACTS_SHA256.json`：本轮证据哈希，排除持续变化的浏览器 profile 和清单自身。
-
-这些原件在被 Git 忽略的 `output/` 中保留。正式文档只记录路径、范围和结论，不建立新检出仓库无法访问的本地归档链接。异机验收的原始受验提交仍见[异机复现报告](CROSS_MACHINE_REPRODUCTION_20261202.md)，本入口用于后续版本的增量软件回归。
+这些文件保存在本机 `output/` 下。要查看已完成的复验，请打开[验证记录](VERIFICATION.md)或[异机复现报告](CROSS_MACHINE_REPRODUCTION_20261202.md)。
