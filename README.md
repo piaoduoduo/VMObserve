@@ -1,5 +1,7 @@
 # VMObserve · 重点任务可视化实验台
 
+**[观看演示视频（12 分 17 秒）](https://pan.baidu.com/s/1qvlUF1W4QTzt1glZjBh-Qg?pwd=pgkj)**　百度网盘提取码 `pgkj`　·　[参赛技术报告](docs/FOCUS_TECHNICAL_REPORT.md)
+
 **三次 malloc 申请了三个块，为什么只看到两段映射？**
 
 VMObserve 把程序动作、Linux 的原始记录和课内知识放在一起，它是华中科技大学操作系统实验的教学工具，也是 2026 年操作系统设计赛中西部与华南区域赛功能挑战第 5 题「课程实践案例」（`proj5`）的参赛项目。
@@ -124,7 +126,7 @@ python3 work/run_all.py --suite sequence
 
 ## 参赛材料
 
-**演示视频**　录制后在这里补充百度网盘链接。
+**演示视频**　[VMObserve · 重点任务可视化实验台](https://pan.baidu.com/s/1qvlUF1W4QTzt1glZjBh-Qg?pwd=pgkj)，百度网盘提取码 `pgkj`。
 
 [参赛技术报告](docs/FOCUS_TECHNICAL_REPORT.md)介绍了课程任务和实现方法。想先看结果，可以直接读[关键实验发现](docs/FOCUS_TECHNICAL_REPORT.md#关键实验发现)，再按下表核对原文。
 
