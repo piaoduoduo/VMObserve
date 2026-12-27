@@ -233,6 +233,9 @@ test('COW pagemap confirms shared zero page, fork shared PFNs, and selective COW
   const html = renderCowPagemapPanel(childSample, parentSample, { fraction: '1/4', written_pages: 1024 });
   assert.match(html, /≠ PFN 已分裂/);
   assert.match(html, /＝ 共享同 PFN/);
+  assert.match(html, /上方是父进程.*下方是子进程/);
+  const card = html.match(/<li class="cow-pfn-card [^>]*>([\s\S]*?)<\/li>/)[1];
+  assert.match(card, /父进程 PFN.*0x200100[\s\S]*子进程 PFN.*0x300900/);
   assert.match(html, /\/proc\/100\/pagemap/);
   assert.match(html, /\/proc\/101\/pagemap/);
 });

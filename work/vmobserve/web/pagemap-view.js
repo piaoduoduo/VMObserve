@@ -865,7 +865,7 @@ export function renderCowPagemapPanel(sample, peerSample = null, cowInfo = null,
     </div>
     <p class="pagemap-verdict">${esc(result.verdict)}</p>
     <div class="pagemap-counters">${pairCounters}</div>
-    ${result.rows.length ? '<p class="detail-copy">每张卡左边是父进程，右边是子进程（页号索引 <code>#0</code> 为第 1 页）。对比同一虚拟地址指向的物理页帧号（PFN）；结论以图中抽样页为限。</p>' : ''}
+    ${result.rows.length ? '<p class="detail-copy">每张卡对应一个抽样页，<code>#0</code> 是第 1 页。上方是父进程的物理页帧号（PFN），下方是子进程的。两个编号相同，说明父子进程仍然共享这一页。</p>' : ''}
     ${matrix}
     ${detailRows.length ? `<details class="secondary-fold pte-raw-fold"><summary>展开父子 PFN 逐页比对表（${detailRows.length} 页）</summary>
       ${table(['抽样页', '虚拟地址', '本步预期', '父进程 PFN', '子进程 PFN', '物理页关系'], detailRows)}

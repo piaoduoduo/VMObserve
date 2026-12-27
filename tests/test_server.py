@@ -10,7 +10,7 @@ from pathlib import Path
 import sys
 import threading
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import ProxyHandler, Request, build_opener
@@ -44,6 +44,17 @@ class ServerTests(unittest.TestCase):
         cls.server.shutdown()
         cls.server.server_close()
         cls.thread.join()
+
+    def test_disconnect_does_not_trigger_a_second_response(self):
+        request = f"GET /api/job HTTP/1.1\r\nHost: 127.0.0.1:{self.server.server_port}\r\n\r\n"
+        for sent, error in ((0, BrokenPipeError), (1, ConnectionAbortedError), (1, ConnectionResetError)):
+            with self.subTest(sent=sent, error=error):
+                client = Mock()
+                client.makefile.return_value = io.BytesIO(request.encode("ascii"))
+                # Drop the connection while writing the headers or the body.
+                client.sendall.side_effect = [None] * sent + [error()] + [None, None]
+                self.server.RequestHandlerClass(client, ("127.0.0.1", 1), self.server)
+                self.assertEqual(client.sendall.call_count, sent + 1)
 
     def test_sequence_readiness_is_specific_to_linux_service(self):
         from vmobserve.server import sequence_missing_tools

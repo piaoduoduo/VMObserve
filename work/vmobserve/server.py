@@ -399,8 +399,12 @@ def handler_for(app):
             self.send_header("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'")
             if attachment:
                 self.send_header("Content-Disposition", f'attachment; filename="{attachment}"')
-            self.end_headers()
-            self.wfile.write(payload)
+            try:
+                self.end_headers()
+                self.wfile.write(payload)
+            except (BrokenPipeError, ConnectionAbortedError, ConnectionResetError):
+                # Navigation can cancel a download. Do not send a second response.
+                self.close_connection = True
 
         def do_GET(self):
             if not self.allowed_host():
