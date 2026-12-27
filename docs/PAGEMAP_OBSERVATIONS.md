@@ -96,6 +96,6 @@
 | `anonymous_zero_page` | 初次只读的字节和为 0，映射的 RSS 和私有脏页均为 0，至少两个驻留样本有相同的非零 PFN。帧号不可见时，可依据缺页和映射读数给出可能解释 |
 | `cow_pfn_split` | 对照前后四份父子采样，确认起初同帧、父帧未变，且分开的页恰好是子进程改写过的抽样页。子进程不写时用 `cow_pfn_shared_control` 单独核对 |
 
-页面计算可用[前端用例](../tests/test_pagemap_view.mjs)检查，随仓实测可用 `python -B work/verify_submission.py` 复核。[11 月 26 日的设计记录与双环境实测](PAGEMAP_PTE_PLAN.md#6-本地实测与回放)保留了当时的采样条件和运行编号。
+页面计算可用[前端用例](../tests/test_pagemap_view.mjs)检查，随仓实测可用 `python -B work/verify_submission.py` 复核。[11 月 26 日的设计记录与双环境实测](history/PAGEMAP_PTE_PLAN.md#6-本地实测与回放)保留了当时的采样条件和运行编号。
 
 </details>

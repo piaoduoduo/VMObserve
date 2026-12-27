@@ -1,4 +1,6 @@
-# 界面设计与浏览器核对
+# 早期界面设计与浏览器核对
+
+这里保留原型的布局、按钮和当时的检查结果。交付版从[四站学习路线](../README.md#打开第一课)进入，桌面和窄屏的操作检查见[统一回归验收](REGRESSION.md#检查范围)。
 
 概念图：`output/design/concept.png`，内置 ImageGen 生成。实现：原生 HTML/CSS/ES module + Python 本机服务，全部控件和数据为代码渲染，概念图没有当作实验截图使用。
 
@@ -35,7 +37,7 @@ IAB 原生截图：`output/verification/workbench-final-desktop.png`；手机版
 - `output/verification/cow-workbench-20261111.jpg`：上部布局与参数控件。
 - `output/verification/cow-workbench-results-20261111.jpg`：五组结果表与所选 1/8 的证据解释。
 
-本轮检查桌面布局；没有重新执行手机布局测试，前节手机检查仅代表 v0.1.0 当时状态。服务保留在 <http://127.0.0.1:8765> 供查看，后续需重查是否仍在运行。
+这一轮只检查了桌面布局，前节的手机记录对应 v0.1.0。当时的服务地址为 <http://127.0.0.1:8765>，现在复查可在项目根目录运行 `python work/launch.py`。
 
 ## 2026-11-11 v0.3 课程入门页面
 

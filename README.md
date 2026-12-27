@@ -1,10 +1,32 @@
 # VMObserve · 重点任务可视化实验台
 
-**[观看演示视频（12 分 17 秒）](https://pan.baidu.com/s/1qvlUF1W4QTzt1glZjBh-Qg?pwd=pgkj)**　百度网盘提取码 `pgkj`　·　[参赛技术报告](docs/FOCUS_TECHNICAL_REPORT.md)
+**[观看演示视频（12 分 17 秒）](https://pan.baidu.com/s/1qvlUF1W4QTzt1glZjBh-Qg?pwd=pgkj)**　百度网盘提取码 `pgkj`　·　[打开第一课](#打开第一课)　·　[参赛技术报告](docs/FOCUS_TECHNICAL_REPORT.md)
 
 **三次 malloc 申请了三个块，为什么只看到两段映射？**
 
 VMObserve 把程序动作、Linux 的原始记录和课内知识放在一起，它是华中科技大学操作系统实验的教学工具，也是 2026 年操作系统设计赛中西部与华南区域赛功能挑战第 5 题「课程实践案例」（`proj5`）的参赛项目。
+
+![3.2 第 4 步选中 p3，区间图和下方的映射行同时高亮，p2 和 p3 位于同一段匿名映射](docs/screenshots/sequence-01m58s.png)
+
+**视频 01:58 · 3.2 第 4 步**　轮流点 `p2` 和 `p3`，图里亮起的块变了，下面高亮的 `maps` 行却没变。这两块内存落在同一段匿名映射里，另一段是 `p1` 所在的堆。
+
+<details>
+<summary>视频 05:05 · 3.3 按需调页｜程序还没写到，页就已经驻留了吗？</summary>
+
+![3.3 第 3 步，程序写完前四分之一，页号 32768 还没写到，Present 已从 0 变为 1](docs/screenshots/demand-05m05s.png)
+
+在第 3 步点「#32768 B 段首」。这次实测中，循环刚写到页号 `32767`，下一页的 `Present` 位已经从 0 变成了 1。
+
+</details>
+
+<details>
+<summary>视频 08:52 · 写时复制（COW）｜子进程改写后，哪些页还在共享？</summary>
+
+![写时复制第 8 步，页号 0 和 4 的父子页帧号不同，其余 6 个抽样页的页帧号相同](docs/screenshots/cow-08m52s.png)
+
+第 8 步看每张卡片上的物理页帧号（PFN），上方是父进程，下方是子进程。子进程改写了页号 `0` 和 `4`，这两张卡片的上下编号各不相同，其余 6 个抽样页仍由父子进程共享。
+
+</details>
 
 ## 打开第一课
 
@@ -133,11 +155,12 @@ python3 work/run_all.py --suite sequence
 | 要了解的内容 | 可直接查看的材料 |
 | --- | --- |
 | 课程任务和特色 | [课程目标](docs/COURSE_ALIGNMENT.md) · [3.2 与 3.3 原课例](docs/FOCUS_BASELINE.md) · [学习步骤](docs/LEARNING_WORKFLOW.md) · [C 实战任务单](work/lessons/demand/WORKSHEET.md) |
-| 教学反馈与改进 | [四位同学的反馈](docs/FOCUS_TRIAL.md#初版反馈与改进) · [教师复核流程](docs/FOCUS_TRIAL.md#教师复核的流程) · [开发记录](docs/HANDOFF.md) |
+| 教学反馈与改进 | [四位同学的反馈](docs/FOCUS_TRIAL.md#初版反馈与改进) · [教师复核流程](docs/FOCUS_TRIAL.md#教师复核的流程) |
 | 设计与实现 | [系统架构](docs/ARCHITECTURE.md) · [页表观测](docs/PAGEMAP_OBSERVATIONS.md) · [数据格式](docs/RESULT_SCHEMA.md) · [取消采集与异常恢复](docs/COLLECTION_LIFECYCLE.md) |
 | 实验结果与复现 | [验证记录](docs/VERIFICATION.md) · [跨环境实测](docs/evidence/vm-reproduction-20261212.json) · [异机复现](docs/CROSS_MACHINE_REPRODUCTION_20261202.md) · [完整回归方法](docs/REGRESSION.md) |
 | 同类方案比较 | [技术报告里的对照表](docs/FOCUS_TECHNICAL_REPORT.md#同类方案对照) · [全国作品与源代码](docs/NATIONAL_REFERENCE_STUDY_20261116.md) · [区域赛作品](docs/REGIONAL_COURSE_COMPARISON.md) |
 | 人员与工具 | [三名队员的历史贡献](docs/TEAM_README.md) · [AI 使用说明](docs/AI_USAGE.md) · [协作与复核](docs/COLLABORATION.md) |
+| 开发历史 | [立项分析、设计与验收](docs/history/README.md) · [交接记录](docs/history/HANDOFF.md) |
 | 来源与许可 | [参赛承诺](docs/COMPETITION_COMMITMENTS.md) · [代码许可](LICENSE) · [授权说明](NOTICE) · [课程文件与参考资料](docs/SOURCES.md) |
 
 ## 许可证

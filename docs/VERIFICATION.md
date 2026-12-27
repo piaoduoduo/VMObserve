@@ -1,6 +1,6 @@
 # 实际验证记录
 
-如果想确认网页上的数字能否从原文算出来，在项目根目录运行 `python -B work/verify_submission.py`。它会读取十份随仓实测，按原始采样重算关键结果，复核过程不需要重新启动 Linux 实验。
+在项目根目录运行 `python -B work/verify_submission.py`，可以从原始采样重算十份重点记录的读数。这十份是 [examples](../examples/) 中专门选出的复验样例，目录里共有 15 份实测。
 
 | 想复查什么 | 当时做了什么 | 可核对的结果 |
 | --- | --- | --- |
@@ -8,6 +8,12 @@
 | 同一程序换个 Linux 环境会怎样 | 12 月 12 日，在同一台电脑的 openEuler 虚拟机和 WSL2 中分别编译、运行 `5654f07` | [24 个案例的实测摘要](evidence/vm-reproduction-20261212.json)和[逐项对照](FOCUS_TECHNICAL_REPORT.md#32-和-33-实测对照) |
 | 改写入步长会怎样 | 12 月 18 日，在 WSL2 上运行两份仅步长不同的程序 | 同样申请 16 MiB，写完后 RSS 分别为 16 MiB 和 4 MiB。[读数](evidence/stride-20261218.json) · [两份原始记录](evidence/stride-20261218.zip) |
 | 合并后页面能否走通 | 12 月 19 日，用 `ca98bee` 做完整回归，检查回放、笔记和下载 | [回归摘要](evidence/release-20261219.json)列出了各项测试和执行环境 |
+
+## 2026-12-27 视频版复核
+
+本次从 [examples](../examples/) 逐份读取报告，核对源码哈希和原始输出。15 份历史记录共 79 个案例，全部通过完整性校验。浏览器回归另跑了 10 组场景，核对了下载的学习笔记，Python 的 153 项测试和 Node 的 119 项测试也全部通过。
+
+视频中有两类数据。前半段回放已经采集的实验，后面的网页 C 练习在 WSL2 上重新编译运行。对照运行编号和读数时，见[演示视频与记录](FOCUS_BASELINE.md#演示视频与记录)。
 
 ## 2026-12-19 合并版复验
 
@@ -147,7 +153,7 @@
 
 新客体记录的内核为 `6.6.0-28.0.0.34.oe2403.x86_64`。两种进程条件下，大页建议都返回 0。写到四分之一时，目标映射 RSS 均为 128 MiB。允许组匿名大页为 128 MiB、进程次缺页为 64 次；禁用组分别为 0 KiB、32768 次。三轮结果一致。两组报告、源码快照及原文已按清单归档。[允许组](../examples/20261126T111928.837850Z/report.json) · [禁用组](../examples/20261126T112012.869310Z/report.json)
 
-干净检出通过 108 项 Python、49 项 Node 测试。`python -B work/verify_submission.py` 通过七份参赛样例，核对了六份 3.3 记录共 216 行配对 CSV，并从写到四分之一时的原文重算读数。`python work/doctor.py --profile replay` 对 12 份内置记录给出 ready。用干净目录的 `--process-evidence` 离线核对浏览器从开发机下载的 JSON，通过。[复评结果](COMPETITION_JUDGE.md#2026-11-26-大融合版复评)
+干净检出通过 108 项 Python、49 项 Node 测试。`python -B work/verify_submission.py` 通过七份参赛样例，核对了六份 3.3 记录共 216 行配对 CSV，并从写到四分之一时的原文重算读数。`python work/doctor.py --profile replay` 对 12 份内置记录给出 ready。用干净目录的 `--process-evidence` 离线核对浏览器从开发机下载的 JSON，通过。[复评结果](history/COMPETITION_JUDGE.md#2026-11-26-大融合版复评)
 
 本机的浏览器下载和检查脚本在 `output/playwright/merge-20261126/`。干净目录的复验 JSON 在 `output/verification/merge-20261126-2df2aae/`。
 

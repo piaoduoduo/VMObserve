@@ -41,15 +41,19 @@ python3 work/run_all.py --recheck-from work/runs/某次运行ID
 python3 work/launch.py --executor local
 ```
 
-地址实验默认三个独立进程，各保存七类地址、完整 smaps 和加载后的 ELF 段。malloc 课程实验为 1/256/1024/16384 KiB 独立申请，各 3 次；基础实验默认 16/64 MiB 各 3 次、子进程写 1/4；THP 四条件各 3 次。参数：suite=all/layout/course/baseline/thp/group3/sequence，pattern=all/sparse/full，thp=both/on/off，repeats=1..5，timeout=(0,120] 秒。`--cow-fraction` 可选 `0`、`1/8`、`1/4`、`1/2`、`1`、`all`。默认每次程序 20 秒、编译 30 秒。THP 开关顺序交替。
+命令行默认每种配置运行 3 次，`--repeats` 可选 1 至 5。地址实验在三个独立进程中记录七类地址、完整 smaps 和 ELF 装载段。课程实验分别申请 1、256、1024 和 16384 KiB，基础实验分别使用 16 和 64 MiB，默认让子进程改写四分之一。THP 实验交替安排禁用和请求两组，分别比较稀疏写与逐页写。
 
-`sequence` 在同一进程连续申请 1/256/1024 KiB，默认独立重复三次；需要 strace，保存版本及原始调用。页面入口“连续 malloc 与调用”。缺少跟踪器时案例 unsupported、检查证据不足，整轮失败；不退化为猜测调用。`group3` 含连续分配、链接、512 MiB 按需调页、栈及地址课例，默认 24 案例，另需 file/ldd/readelf 和静态 libc 开发文件。不同 WSL 发行版的工具可能不同。运行 `python3 -B work/run_all.py --suite sequence --check-tools` 可检查当前会话，退出码 0 表示已找到本项工具且采集环境初检通过，2 表示环境或工具不齐。检查不执行编译，也不验证静态链接库、跟踪权限或运行时压力。普通运行不安装依赖。两者均不改变默认 all 的 33 案例计划。
+`--suite` 可选 `all`、`layout`、`course`、`baseline`、`thp`、`group3`、`group4`、`sequence`、`demand512`、`demand512-thp`、`stack` 和 `systems`。`--pattern` 可选 `all`、`sparse` 或 `full`，`--thp` 可选 `both`、`on` 或 `off`，`--cow-fraction` 可选 `0`、`1/8`、`1/4`、`1/2`、`1` 或 `all`。每次程序默认限时 20 秒，`--timeout` 须大于 0 且不超过 120 秒，编译限时 30 秒。
+
+`sequence` 在同一进程连续申请 1/256/1024 KiB，默认独立重复三次；需要 strace，保存版本及原始调用。网页入口是「重点任务目录」里的「3.2 连续三次 malloc」。缺少跟踪器时案例 unsupported、检查证据不足，整轮失败；不退化为猜测调用。`group3` 含连续分配、链接、512 MiB 按需调页、栈及地址课例，默认 24 案例，另需 file/ldd/readelf 和静态 libc 开发文件。不同 WSL 发行版的工具可能不同。运行 `python3 -B work/run_all.py --suite sequence --check-tools` 可检查当前会话，退出码 0 表示已找到本项工具且采集环境初检通过，2 表示环境或工具不齐。检查不执行编译，也不验证静态链接库、跟踪权限或运行时压力。普通运行不安装依赖。两者均不改变默认 all 的 33 案例计划。
 
 `--cow-fraction all` 遍历五种比例，默认重复次数下为 30 项基础案例；suite=all 时另执行 3 项地址、12 项课程和 12 项 THP，共 57 项。没有指定该参数时共 33 项。Windows 传输入口同样接受该参数，如 `./work/vm.ps1 retest --cow-fraction all`。旧版 18/30/42/54 项历史记录保持原样。
 
-页面默认“程序地址与映射”，点击“运行地址空间实验”新建 3 项真实案例；任务单为 `work/lessons/layout/WORKSHEET.md`。切换到“课程实验入门”，点击“运行课程实验”新建 12 项真实案例。六步为申请前、申请后、写到 1/4、写到 1/2、写完、释放后。上一步/下一步只回放记录；展开原理和全部阶段不会执行程序。课程探针保留系统默认 THP，统计范围是与申请区间相交的整个 VMA；详见 ../docs/COURSE.md。
+首页是「学习总览」。从「完整课程目录」进入 3.1，点「打开 7 类程序地址分布图」查看实测。有采集环境时，点「重新采集地址空间实验」会运行三个独立进程，详见[3.1 任务单](lessons/layout/WORKSHEET.md)。在「重点任务目录」进入 3.2，第⑥步的「重新运行一次」只启动一个新进程，方便对比地址。选历史记录或翻步只会回放。
 
-页面切换到“按需分配 / 写时复制”，选择“下一次真实运行：子进程写入比例”，点击“运行 COW 对照”。单比例运行 6 项，全部比例运行 30 项。选择控件只影响下一次真实执行，当前历史表不会因此改变。零写入是保留共享的对照，不应解释为已发生复制。
+3.3 主线使用 512 MiB 的课例。若要对照四种申请大小，运行 `python3 work/run_all.py --suite course`，默认生成 12 个案例。按申请前、申请后、写到四分之一、写到一半、写完和释放后查看结果。课程探针沿用系统默认的 THP 策略，统计与申请区间相交的整个映射，详见[课程阅读指南](../docs/COURSE.md)。
+
+进入「拓展实验」里的「写时复制」，翻到最后一步。有采集环境时，在「下次复做的改写比例」选择比例，点「再跑一次，比较父子 PSS」，程序会按当前区域大小运行一次。比例为零时子进程不改写，用来观察父子共享。命令行的 `--suite baseline` 按默认次数执行时，单比例为 6 个案例，全部比例为 30 个案例。
 
 旧 `run_pilot.py` 与 `run_thp.py` 自动转入统一运行器，并生成独立 `work/runs/<ID>`，不再覆盖旧 results。
 
@@ -57,8 +61,8 @@ python3 work/launch.py --executor local
 
 ```sh
 cd work
-python3 -m vmobserve replay openeuler-vm/guest-runs/20261110T091621.439041Z
-python3 -m vmobserve export openeuler-vm/guest-runs/20261110T091621.439041Z --output ../output/example-export
+python3 -m vmobserve replay ../examples/20261118T013159.221864Z
+python3 -m vmobserve export ../examples/20261118T013159.221864Z --output ../output/example-export
 ```
 
 输出为 HTML、JSON、CSV。无需 Linux 或 GCC即可回放。旧格式只进行部分来源校验；新格式重新核对源码和原始数据 SHA256，重新计算诊断，不执行保存的源码。
@@ -81,11 +85,11 @@ VM 传输日志在 `openeuler-vm/transfers/<宿主ID>`，只打包白名单源�
 
 ## 目标系统与限制
 
-现有环境为 openEuler 24.03 LTS、内核 6.6.0-28.0.0.34.oe2403.x86_64，QEMU TCG 2 核/2 GiB；SSH 仅 WSL 127.0.0.1:2226。`--require-openeuler` 同时拒绝非 openEuler 用户态和 Microsoft/WSL 内核。默认不改全局 THP。
+随仓的 openEuler 样例采自 QEMU TCG 虚拟机（2 核、2 GiB），系统为 openEuler 24.03 LTS，内核为 6.6.0-28.0.0.34.oe2403.x86_64。原开发机在 WSL 内通过 `127.0.0.1:2226` 连接 SSH。`--require-openeuler` 同时拒绝非 openEuler 用户态和 Microsoft/WSL 内核。默认不改全局 THP。
 
 2026-11-10 曾观察到客体时钟与宿主约 51 分钟偏差，这不是固定偏移量。2026-11-11 复用磁盘启动了已停止的 VM，未手动校时；当前时差需按当次 preflight/传输日志核查。源码包的 mtime 归一化为 0，内容 SHA256 不变。运行身份依靠唯一 ID 与哈希，不能跨机器直接按 ID 推断先后。
 
-历史初始复测在 guest-runs/20261110T091621.439041Z。当前验证入口与新增证据见 ../docs/VERIFICATION.md；后续接手先看 ../docs/HANDOFF.md。
+历史初始复测在 guest-runs/20261110T091621.439041Z。当前验证入口与新增证据见 ../docs/VERIFICATION.md；后续接手先看 [交接记录](../docs/history/HANDOFF.md)。
 
 ## v0.4 学生任务与进程策略反例
 

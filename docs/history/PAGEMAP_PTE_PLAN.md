@@ -143,7 +143,9 @@ Gemini 设计了展示和数据契约。Codex 已接入 C 探针、Python 回放
 
 ## 4. 前端实现规划（本轮由 Gemini 完成）
 
-1. **新增独立前端模块 [pagemap-view.js](../work/vmobserve/web/pagemap-view.js)**（并在 [server.py](../work/vmobserve/server.py) `WEB_PAGES` 中注册 `/pagemap-view.js`）：
+第 4、5 节记录开发时的分工和实施清单。要看功能接通后的读数，请查[两种权限下的实测](#6-本地实测与回放)和[页表观测说明](../PAGEMAP_OBSERVATIONS.md)。
+
+1. **新增独立前端模块 [pagemap-view.js](../../work/vmobserve/web/pagemap-view.js)**（并在 [server.py](../../work/vmobserve/server.py) `WEB_PAGES` 中注册 `/pagemap-view.js`）：
    - **纯计算导出函数**（便于 Node 单元测试，无 DOM 依赖）：
      - `inspectDemandPagemap(sample)`：汇总哨兵页 `Present` 数量、已写/未写页命中率、2 MiB 块 PFN 连续对齐判定（`contiguous2MiB`）。
      - `compareCowPagemap(parentSample, childSample, cowInfo)`：按 `page_index` 严格配对父子抽样页，区分 `shared_same_pfn`、`split_diff_pfn`、`pfn_masked`、`not_present`、`mismatch`，并识别单进程阶段的同零页模式（`allSamePfn`）。
@@ -154,17 +156,17 @@ Gemini 设计了展示和数据契约。Codex 已接入 C 探针、Python 回放
      - `renderThpPagemapPanel(samples, labels)`：接入 THP 第 ②、③ 步，并排对比两组 6 个跨 2 MiB 边界哨兵页的 `Present` 格阵与 2 MiB 连续对齐实锤。
    - **历史旧记录零干扰兼容**：当旧记录没有 `sample.pagemap` 时，不捏造任何数字，仅在折叠原文区域旁或页表位置克制降级（完全不占用首屏、不破坏已有布局与测试）。
 2. **接入页面与样式**：
-   - [course-views.js](../work/vmobserve/web/course-views.js)：在 3.3 单步与受控对照视图挂载 `renderDemandPagemapPanel`。
-   - [memory-views.js](../work/vmobserve/web/memory-views.js)：在 COW 挂载 `renderCowPagemapPanel`，在 THP 挂载 `renderThpPagemapPanel`。
-   - [ui.js](../work/vmobserve/web/ui.js) / [app.js](../work/vmobserve/web/app.js) / [learning-report.js](../work/vmobserve/web/learning-report.js)：预留 `pagemap` 原文按钮中文名与学习报告页表摘要输出（存在时自动带出）。
-   - [style.css](../work/vmobserve/web/style.css)：延续现有一致的 Slate + Cobalt Blue 语义色板（绿 = `Present=1`/共享同 PFN，琥珀橙 = COW 分裂不同 PFN，紫 = 2 MiB 连续大页对齐，浅灰 = `Present=0` 未驻留），适配桌面与手机窄屏。
+   - [course-views.js](../../work/vmobserve/web/course-views.js)：在 3.3 单步与受控对照视图挂载 `renderDemandPagemapPanel`。
+   - [memory-views.js](../../work/vmobserve/web/memory-views.js)：在 COW 挂载 `renderCowPagemapPanel`，在 THP 挂载 `renderThpPagemapPanel`。
+   - [ui.js](../../work/vmobserve/web/ui.js) / [app.js](../../work/vmobserve/web/app.js) / [learning-report.js](../../work/vmobserve/web/learning-report.js)：预留 `pagemap` 原文按钮中文名与学习报告页表摘要输出（存在时自动带出）。
+   - [style.css](../../work/vmobserve/web/style.css)：延续现有一致的 Slate + Cobalt Blue 语义色板（绿 = `Present=1`/共享同 PFN，琥珀橙 = COW 分裂不同 PFN，紫 = 2 MiB 连续大页对齐，浅灰 = `Present=0` 未驻留），适配桌面与手机窄屏。
 3. **前端单元测试**：新建 `tests/test_pagemap_view.mjs`，覆盖 3.3、COW、THP、无权限屏蔽、旧记录降级、共享零页与 2 MiB 对齐校验全部路径。
 
 ---
 
-## 5. 给 GPT（Codex）的后端实施清单
+## 5. 后端实施清单（Codex）
 
-GPT 接手后端时只需按第 2、3 节契约逐项补齐，前端无需修改即可自动亮起：
+后端按第 2、3 节约定的字段和抽样位置接入采集与回放。下列清单保留当时的设计，具体实现见 [C 探针](../../work/common/pagemap_probe.h)和[回放校验](../../work/vmobserve/evidence.py)。
 
 1. **新增 C 公共头文件 `work/common/pagemap_probe.h`**
    - 实现 `sample_pagemap(pid_t pid, const char *phase, const char *role, uintptr_t region_start, size_t region_bytes, size_t page_bytes, const size_t *indices, const char **labels, const int *expected_written, size_t count)`。
@@ -186,7 +188,7 @@ GPT 接手后端时只需按第 2、3 节契约逐项补齐，前端无需修改
 
 ## 6. 本地实测与回放
 
-2026 年 11 月 26 日采集了下列八份记录，共 12 个案例、60 次阶段快照。每份均从原始 JSONL 和 smaps 重建，并与 HTML、JSON、CSV 导出核对。11 月 28 日将其中两份 openEuler 原始记录收入仓库，首页可直接回放。其余六份保存在采集机上。[原版 malloc](../examples/20261126T124107.942264Z/report.json) · [COW 改写四分之一](../examples/20261126T123621.058829Z/report.json)
+2026 年 11 月 26 日采集了下列八份记录，共 12 个案例、60 次阶段快照。每份均从原始 JSONL 和 smaps 重建，并与 HTML、JSON、CSV 导出核对。11 月 28 日将其中两份 openEuler 原始记录收入仓库，首页可直接回放。其余六份保存在采集机上。[原版 malloc](../../examples/20261126T124107.942264Z/report.json) · [COW 改写四分之一](../../examples/20261126T123621.058829Z/report.json)
 
 | 环境与目录 | 3.3 原版 malloc | 3.3 受控开关 | COW，改写 1/4 | THP，稀疏写 |
 | --- | --- | --- | --- | --- |
@@ -200,7 +202,7 @@ GPT 接手后端时只需按第 2、3 节契约逐项补齐，前端无需修改
 
 进入 COW 的「刚 fork」和「子进程改写」两步，点「查看这一步的原文」里的「页表项采样 pagemap」，会在同一份 JSONL 里高亮对应阶段和进程的行。旧记录按原有 RSS、PSS 和缺页数回放。Edge 实际核对了这两个步骤、普通用户的 8 个屏蔽项、3.3 的逐步读数、THP 的 4 个未写邻页和一份旧记录。随后补齐 `humanizeFinding` 非 `confirmed` 防误写守卫、诊断空集/零页边界与 `pagemap_probe.h` 缓冲与零长数组加固，117 项 Python 与 60 项 Node 回归测试全部通过（本机浏览器验收原始 JSON 归档于被 Git 忽略的 `output/playwright/pagemap-20261126/browser-result.json`）。
 
-课程动作沿用本期 512 MiB 实验的步长和 A、B、C 三段写入。[当期课程任务对照](COURSE_ALIGNMENT.md) 本轮也检索了[往届华科实验仓库](https://github.com/lyf1984/HUST_OS_LAB)和 [1037 资料站](https://1037.wiki/)。后者可打开检索首页，两处均未取得与本期 3.3 对应的报告正文。上表数字全部取自本轮运行。
+课程动作沿用本期 512 MiB 实验的步长和 A、B、C 三段写入。[当期课程任务对照](../COURSE_ALIGNMENT.md) 本轮也检索了[往届华科实验仓库](https://github.com/lyf1984/HUST_OS_LAB)和 [1037 资料站](https://1037.wiki/)。后者可打开检索首页，两处均未取得与本期 3.3 对应的报告正文。上表数字全部取自本轮运行。
 
 第一次用 WSL 普通用户往 Windows 挂载盘归档时，复制文件后恢复修改时间触发了 `EPERM`，记录 `20261126T123659.465803Z` 在采集前终止。运行器现在在内容复制成功后单独尝试恢复文件属性，仍逐文件计算 SHA-256。表中的普通用户 COW 和 THP 都通过默认归档入口复测。
 

@@ -10,11 +10,11 @@
 
 ## 实际运行
 
-Windows 项目根目录执行 `./work/vm.ps1 retest --suite sequence`，复用 openEuler 虚拟机。
+Windows 已配置 openEuler 虚拟机时，在项目根目录执行 `./work/vm.ps1 retest --suite sequence`。
 Linux 执行 `python3 work/run_all.py --suite sequence`。默认重复三次，每次是一个新的进程。
-网页切换到“连续 malloc 与调用”，点击“运行连续 malloc 与跟踪”。选择历史记录仅回放。
+网页从「重点任务目录」进入「3.2 连续三次 malloc」。先在第④步依次点 p2、p3，核对亮起的映射行。有采集环境时，在第⑥步点「重新运行一次」会启动一个新进程，直接翻步则回放当前记录。
 
-每次保存五个阶段：申请前、第一块申请后、第二块申请后、第三块申请后、全部释放后。
+每次采集保存五个阶段，依次是申请前、第一块申请后、第二块申请后、第三块申请后和全部释放后。网页的第⑥步用于整理结论，不单独采样。
 `stdout.jsonl` 保存同一 PID、返回地址和 program break；`smaps.stderr.txt` 保存各阶段完整映射；`syscalls.txt` 保存调用参数、返回值与动作标记。`build/strace.stdout.log` 保存跟踪工具版本。
 
 ## 用证据作答

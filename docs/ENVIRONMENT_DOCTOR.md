@@ -55,6 +55,8 @@ python work/doctor.py --profile replay --output output/doctor-replay.json
 
 ## 开发与合并边界
 
+自检工具已在 `91e8ff9` 合入主线。下文保留分支开发时的审核安排和验证记录，当前版本的检查步骤见[统一回归验收](REGRESSION.md)。
+
 本工具从 `feature/environment-doctor` 分支开发，以 main `6621f04` 为基线。入口是 `work/doctor.py`，实现集中在 `work/vmobserve/doctor/`，独立测试为 `tests/test_doctor.py`。`.gitignore` 仅增加入口脚本的精确白名单。没有修改运行器、服务端、网页、实验探针、历史记录、公共 README 或交接文件。
 
 只调用既有 `runner.source_files()` 和 `replay.load_run()` 读取文件与记录；未修改它们的接口。诊断子包不进入旧运行器的扁平源码快照，它是宿主端的独立工具，现有实验不依赖它。验证其他分支时，将新增文件复制到隔离的完整分支快照，不用切换或覆盖工作区。
@@ -67,7 +69,7 @@ python -B -m unittest discover -s tests -p test_doctor.py -v
 
 合成测试覆盖工具缺失、超时、WSL/openEuler 区分、静态 libc、资源缺失、cgroup 提示、连接失败、严格 SSH 选项和 JSON 导出，合成条件不能当作真实 Linux 采集。真实可用环境的检查结果另存本地 `output/environment-doctor-review/`。
 
-本轮工具及测试由 AI 辅助编写和执行，不记为队员独立实现、学生试用或新 Linux 实验。所有改动先交用户审核，用户确认前不执行 commit。建议首个提交标题：`feat(doctor): add standalone environment diagnostics`。后续交付检查和持续集成另行开发、另行审核。
+AI 参与编写和执行这一轮工具测试。测试结果只用于核对自检功能，学生试用和 Linux 采集另有记录。分支当时采用先审核、再提交的流程，提交记录见[三人贡献](TEAM_README.md#丁俊文)。
 
 ## 本轮验证（2026-11-23）
 
@@ -81,14 +83,14 @@ python -B -m unittest discover -s tests -p test_doctor.py -v
 | Windows 直接采集检查 | 正确返回 blocked：需要目标 Linux |
 | Windows 既有 VM 配置检查 | 正确返回 blocked：只安装 openEuler-24.03，没有脚本固定使用的 Ubuntu；启动镜像也未提供 |
 
-Windows HTTP 测试需在允许本机回环网络的环境运行。以上为初轮验证，当时没有安装依赖、编译或运行 C 探针，也没有执行真实 VM SSH 连接；连接成功与失败分支使用合成测试验证。后续环境配置和真实验收单独记录。新文件及 `.gitignore` 的精确白名单与两条分支从共同基点以来的修改路径无交集；这只能说明当前可见改动的冲突风险，不能保证后续推送始终不重叠。
+Windows 下运行 HTTP 测试需要允许本机回环连接。初轮检查沿用已有环境，用模拟响应覆盖了 SSH 成功和失败的情况，当时还没有编译 C 探针或连接虚拟机。后面单独列出了实际连接和采集的结果。
 
 ## 补齐本机 VM 环境
 
 用户随后授权配置电脑并补齐真实 VM 验收。安装名为 Ubuntu 的 WSL2 发行版，保留已有 openEuler-24.03 和原默认发行版。安装入口遵循 [Microsoft WSL 命令说明](https://learn.microsoft.com/en-us/windows/wsl/basic-commands)：
 
 ```powershell
-wsl --install -d Ubuntu --no-launch --web-download --location C:\Users\Crier\AppData\Local\VMObserve\WSL\Ubuntu
+wsl --install -d Ubuntu --no-launch --web-download --location "$env:LOCALAPPDATA\VMObserve\WSL\Ubuntu"
 ```
 
 本机安装的是 Ubuntu 26.04.1 LTS，Python 3.14.4、GCC 15.2.0、QEMU 10.2.1。在 Ubuntu 内通过发行版软件源安装 `qemu-system-x86 qemu-utils cloud-image-utils openssh-client xz-utils build-essential strace file binutils ca-certificates python3`。该安装位置是本机环境记录，不是工具源码中的固定路径。
@@ -130,4 +132,4 @@ python3 tests/verify_doctor_vm.py --output output/environment-doctor-review/real
 
 新增真实运行 `20261123T150400.268372Z` 保存于本机 `work/openeuler-vm/guest-runs/`。动态链接、静态链接、连续 malloc、512 MiB 按需调页、三种栈条件和地址布局共 8 个案例全部通过。只读回放完整性为 verified，报告 SHA256 为 `d1a838e26df9096580954463b178e5337dd5c5347ce4895fb336344f72ca6731`；审计在 `output/environment-doctor-review/real-run-audit.json`。这些是新客体上的真实实验，不是合成测试或学习者试用。
 
-上述本机原始日志、运行记录、镜像、写入层和密钥按现有忽略规则保存，不随本次代码提交；没有覆盖内置课例或旧运行记录。Ubuntu 作为新增发行版保留，默认仍为 openEuler-24.03。QEMU 当前保持运行，资源配置为 2 核/2 GiB，SSH 仅监听宿主回环地址 2226。本轮代码在 `feature/environment-doctor` 独立开发，经用户审核授权后提交；后续每次 commit 仍需用户审核。
+验收机当时的默认 WSL 发行版为 openEuler-24.03，新增 Ubuntu 用来运行 QEMU。客体分配了 2 核和 2 GiB 内存，SSH 仅监听宿主回环地址的 2226 端口。要查看本机此刻的状态，在项目根目录运行 `./work/vm.ps1 status`。原始日志、运行记录、虚拟磁盘和密钥保存在验收机上，随仓课例和旧记录保持原样。
